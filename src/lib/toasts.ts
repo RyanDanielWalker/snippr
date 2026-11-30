@@ -85,10 +85,21 @@ export function toastDuration(
 export const TOAST_ROOM = "max-sm:pb-24";
 
 /**
- * The same 6rem of room, for a scroll area placed with `top`/`bottom`
- * instead of padded: below 640px its bottom edge stops 6rem above the
- * screen's (`max-sm:bottom-24`). The edit form uses it so its sticky button
- * bar sticks above the toasts rather than under them (docs/adr/0077). Keep
- * the number in step with TOAST_ROOM.
+ * Room at the bottom of the edit form's scroll area, as an edge rather than
+ * padding: the scroll area's bottom edge stops this far above the screen's,
+ * and toasts land in the strip below it. The form's sticky button bar sticks
+ * to that edge, so it stays above the toasts (docs/adr/0077).
+ *
+ * - Below 640px (`bottom-24`), the same 6rem as TOAST_ROOM, for full-width
+ *   toasts. Keep the two in step.
+ * - From 640px up (`sm:bottom-20`), 5rem. Toasts sit in the bottom-right
+ *   corner there, 384px wide, and on a window under about 1520px wide that
+ *   corner is where Save is. A one-line toast reaches 62px up (46px tall,
+ *   16px up), and one that wraps to two lines about 82px. With the bar
+ *   stuck at 5rem (80px), Save's bottom is 92px up, clear of both
+ *   (docs/adr/0085).
+ *
+ * It applies at every height, not only on short windows, so it holds
+ * however tall the form gets.
  */
-export const TOAST_ROOM_EDGE = "max-sm:bottom-24";
+export const TOAST_ROOM_EDGE = "bottom-24 sm:bottom-20";

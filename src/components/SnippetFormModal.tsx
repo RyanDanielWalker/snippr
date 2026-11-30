@@ -164,10 +164,12 @@ export default function SnippetFormModal({
   // Three layers (docs/adr/0074, docs/adr/0077):
   // - The overlay dims the page and closes the form on a tap, unless edited.
   // - The scroll area scrolls a form taller than the screen (a phone, or a
-  //   phone with its keyboard up). On a phone it ends 6rem up, so toasts
-  //   land below it. It has no bottom padding on purpose: Chromium sticks a
-  //   sticky box above a scroller's padding, and the button bar must stick
-  //   at the very edge, or fields would show through the gap below it.
+  //   phone with its keyboard up, or a short laptop window). It ends 6rem
+  //   up on a phone and 5rem up on anything wider, so toasts land below it
+  //   (TOAST_ROOM_EDGE, docs/adr/0085). It has no bottom padding on
+  //   purpose: Chromium sticks a sticky box above a scroller's padding, and
+  //   the button bar must stick at the very edge, or fields would show
+  //   through the gap below it.
   //   scroll-pb keeps a field you tab to from stopping behind the bar.
   // - The frame centers the form with m-auto, so a tall one scrolls instead
   //   of losing its top, and its py-4 is the gap around it.
@@ -179,7 +181,7 @@ export default function SnippetFormModal({
       }}
     >
       <div
-        className={`absolute inset-x-0 top-0 bottom-0 ${TOAST_ROOM_EDGE} flex overflow-y-auto px-4 scroll-pb-20`}
+        className={`absolute inset-x-0 top-0 ${TOAST_ROOM_EDGE} flex overflow-y-auto px-4 scroll-pb-20`}
       >
         <div className="m-auto w-full max-w-3xl py-4">
           <div

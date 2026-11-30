@@ -391,11 +391,38 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   // Dropping on the row moves the card out, and the row stays with it in.
   await pickUp("Slugify");
   await dropOn(unorganized);
-  await expect(page.getByText("Moved to Unorganized.")).toBeVisible();
+  const movedOut = page.getByText("Moved to Unorganized.");
+  await expect(movedOut).toBeVisible();
   await expect(unorganized).toContainText("1");
   await expect(
     card("Slugify").getByText("Frontend", { exact: true }),
   ).toBeHidden();
+
+  // On a laptop a toast sits in the bottom-right corner, where Save is when
+  // the window is under 1520px wide. So the form leaves room for it at the
+  // bottom on every desktop window (ADR 0085). Checked at two heights: at
+  // 657 the form scrolls and its bar sticks to the bottom edge, and at 740
+  // it fits but sits low. The toast covered Save at both before. The
+  // pointer rests on the toast, which pauses its timer, so it can't leave
+  // mid-check, and the form opens from the keyboard so the pointer stays.
+  const viewport = page.viewportSize();
+  await movedOut.hover();
+  for (const height of [657, 740]) {
+    await page.setViewportSize({ width: 1366, height });
+    await card("Slugify")
+      .getByRole("button", { name: "Edit", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    const save = editForm.getByRole("button", { name: "Save changes" });
+    const saveBox = await save.boundingBox();
+    const toastBox = await movedOut.locator("..").boundingBox();
+    if (!saveBox || !toastBox) throw new Error("Save or the toast not shown");
+    expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(toastBox.y);
+    await page.keyboard.press("Escape");
+    await expect(editForm).toBeHidden();
+  }
+  if (viewport) await page.setViewportSize(viewport);
+  await page.mouse.move(0, 0);
 
   // A prompt wraps its long lines and code doesn't (ADR 0044). The class is a
   // unit test's job; whether a browser really lays it out that way needs a
