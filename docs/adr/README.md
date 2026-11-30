@@ -108,7 +108,7 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0074](./0074-leave-room-for-toasts-at-the-bottom-of-phone-dialogs.md) | Leave room for toasts at the bottom of phone dialogs | Accepted |
 | [0075](./0075-close-1-5-and-scope-1-6-to-things-a-visitor-sees.md) | Close 1.5, and scope 1.6 to things a visitor sees | Accepted |
 | [0076](./0076-add-a-phone-theme-picker-and-a-readme-shot-per-theme-to-1-6.md) | Add a phone theme picker and a README shot per theme to 1.6 | Accepted |
-| [0077](./0077-a-sticky-button-bar-on-the-snippet-form.md) | A sticky button bar on the snippet form | Accepted |
+| [0077](./0077-a-sticky-button-bar-on-the-snippet-form.md) | A sticky button bar on the snippet form | Accepted; its parked short-window gap closed in [0085](./0085-leave-room-for-toasts-below-the-snippet-form-on-every-screen.md) |
 | [0078](./0078-a-light-theme-and-a-theme-menu-in-the-header.md) | A light theme, and a theme menu in the header | Accepted |
 | [0079](./0079-a-synthwave-theme-in-sunset-pink-with-a-neon-glow.md) | A synthwave theme in sunset pink, with a neon glow | Accepted |
 | [0080](./0080-a-format-button-with-prettier-and-sql-formatter-loaded-on-first-press.md) | A Format button, with Prettier and sql-formatter loaded on first press | Accepted |
@@ -116,5 +116,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0082](./0082-keep-keyboard-focus-when-a-button-is-busy-or-its-item-leaves.md) | Keep keyboard focus when a button is busy or its item leaves | Accepted; guard test and press checks superseded by [0083](./0083-one-helper-for-unavailable-buttons-a-lint-rule-and-a-safari-check.md) |
 | [0083](./0083-one-helper-for-unavailable-buttons-a-lint-rule-and-a-safari-check.md) | One helper for unavailable buttons, a lint rule, and a Safari check | Accepted |
 | [0084](./0084-close-1-6-scope-1-6-1-to-rough-edges-then-1-7-to-a-command-palette.md) | Close 1.6, scope 1.6.1 to rough edges people hit, then 1.7 to a command palette | Accepted |
+| [0085](./0085-leave-room-for-toasts-below-the-snippet-form-on-every-screen.md) | Leave room for toasts below the snippet form on every screen | Accepted |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
