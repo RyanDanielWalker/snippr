@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useToast } from "@/components/Toaster";
+import CreatedDate from "@/components/CreatedDate";
 import { useCopy } from "@/components/useCopy";
 import { markTried } from "@/components/ThingsToTry";
 import { useKeepFocus } from "@/components/useKeepFocus";
@@ -16,7 +17,7 @@ import { clientSetups } from "@/lib/mcp-config";
 /** How long the first press stays armed before Revoke resets. */
 const CONFIRM_MS = 3000;
 
-type TokenRow = { id: string; name: string; created: string };
+type TokenRow = { id: string; name: string; createdAt: string };
 
 /**
  * Make and revoke personal access tokens for MCP clients (docs/adr/0024).
@@ -311,7 +312,9 @@ function TokenItem({ token }: { token: TokenRow }) {
     >
       <div className="min-w-0">
         <p className="text-sm truncate">{token.name}</p>
-        <p className="text-xs text-fg-subtle">Made {token.created}</p>
+        <p className="text-xs text-fg-subtle">
+          Made <CreatedDate iso={token.createdAt} />
+        </p>
         {error && (
           <p role="alert" className="text-xs text-danger-text mt-1">
             {error}

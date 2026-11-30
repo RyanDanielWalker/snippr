@@ -4,15 +4,16 @@ import { expect, test } from "@playwright/test";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 
-// Making and revoking tokens from the keyboard (ADR 0082). Each step swaps
-// out or removes the button that was pressed, and focus has to land on what
-// replaced it, not back at the top of the page. A demo guest can't make
-// tokens, so this signs in a member the way theme.spec.ts does: a user, a
-// session row holding the token's hash, and the cookie holding the token.
-test("focus follows a token being made, put away, and revoked", async ({
-  page,
-  baseURL,
-}) => {
+/**
+ * A signed-in member: a user, a session row holding the token's hash, and
+ * optionally some access tokens. Returns the session token for the cookie.
+ * The email is unique, so CI's retry of a failed test doesn't trip on the
+ * first attempt's user.
+ */
+async function signInMember(
+  name: string,
+  apiTokens: { name: string; createdAt: Date }[] = [],
+): Promise<string> {
   const database = e2eDatabase(process.env);
   if (!database.ok) throw new Error(database.message);
   const prisma = new PrismaClient({
@@ -22,10 +23,8 @@ test("focus follows a token being made, put away, and revoked", async ({
   try {
     await prisma.user.create({
       data: {
-        name: "Connect",
-        // Unique, so CI's retry of a failed test doesn't trip on the first
-        // attempt's user.
-        email: `connect-${sessionToken.slice(0, 8)}@example.com`,
+        name,
+        email: `${name.toLowerCase()}-${sessionToken.slice(0, 8)}@example.com`,
         emailVerified: new Date(),
         sessions: {
           create: {
@@ -33,11 +32,30 @@ test("focus follows a token being made, put away, and revoked", async ({
             expires: new Date(Date.now() + 60 * 60 * 1000),
           },
         },
+        apiTokens: {
+          create: apiTokens.map((t) => ({
+            ...t,
+            tokenHash: randomBytes(32).toString("hex"),
+          })),
+        },
       },
     });
   } finally {
     await prisma.$disconnect();
   }
+  return sessionToken;
+}
+
+// Making and revoking tokens from the keyboard (ADR 0082). Each step swaps
+// out or removes the button that was pressed, and focus has to land on what
+// replaced it, not back at the top of the page. A demo guest can't make
+// tokens, so this signs in a member with signInMember, the way
+// theme.spec.ts does.
+test("focus follows a token being made, put away, and revoked", async ({
+  page,
+  baseURL,
+}) => {
+  const sessionToken = await signInMember("Connect");
   await page
     .context()
     .addCookies([
@@ -82,4 +100,47 @@ test("focus follows a token being made, put away, and revoked", async ({
   await expect(
     page.getByRole("heading", { name: "Your tokens" }),
   ).toBeFocused();
+});
+
+// A token's date is the day it was made where the reader is, not in UTC.
+// The server can't know the reader's zone, so it sends the exact moment and
+// the browser formats it (CreatedDate). One moment, read from both sides of
+// the date line: 23:30 UTC on March 4 is already March 5 in Kiribati
+// (UTC+14), and 08:00 UTC is still March 3 in American Samoa (UTC-11).
+// Before the fix the page said "Mar 4, 2025" for both.
+test("a token's date is in the reader's time zone", async ({
+  browser,
+  baseURL,
+}) => {
+  const cases = [
+    {
+      timezoneId: "Pacific/Kiritimati",
+      createdAt: "2025-03-04T23:30:00Z",
+      shown: "Made Mar 5, 2025",
+    },
+    {
+      timezoneId: "Pacific/Pago_Pago",
+      createdAt: "2025-03-04T08:00:00Z",
+      shown: "Made Mar 3, 2025",
+    },
+  ];
+  for (const { timezoneId, createdAt, shown } of cases) {
+    const sessionToken = await signInMember("Zones", [
+      { name: timezoneId, createdAt: new Date(createdAt) },
+    ]);
+    const context = await browser.newContext({ timezoneId });
+    await context.addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+    const page = await context.newPage();
+    await page.goto("/connect");
+    const row = page.getByRole("listitem").filter({ hasText: timezoneId });
+    await expect(row.getByText(/^Made /)).toHaveText(shown);
+    // The exact moment stays in the markup, whatever the zone.
+    await expect(row.locator("time")).toHaveAttribute(
+      "datetime",
+      new Date(createdAt).toISOString(),
+    );
+    await context.close();
+  }
 });

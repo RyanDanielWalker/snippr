@@ -8,13 +8,6 @@ import { ToastProvider } from "@/components/Toaster";
 
 export const metadata: Metadata = { title: "Connect an MCP client" };
 
-// Dates are formatted here, once, so the server's render and the browser's
-// can't disagree about the time zone.
-const dateFormat = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
-
 export default async function ConnectPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) redirect("/login");
@@ -31,7 +24,8 @@ export default async function ConnectPage() {
         tokens={tokens.map((t) => ({
           id: t.id,
           name: t.name,
-          created: dateFormat.format(t.createdAt),
+          // The browser formats it in the reader's time zone (CreatedDate).
+          createdAt: t.createdAt.toISOString(),
         }))}
       />
     </ToastProvider>
