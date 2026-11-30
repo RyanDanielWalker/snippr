@@ -75,10 +75,19 @@ test("the dashboard fits a phone, with its folders in a drawer", async ({
     await card("Debounce").evaluate((el) => el.closest("[inert]") !== null),
   ).toBe(true);
 
+  // Escape in a folder's menu closes the menu, not the drawer.
+  const frontendMenu = drawer.getByRole("button", {
+    name: "Rename or delete Frontend",
+  });
+  await frontendMenu.click();
+  await page.keyboard.press("Escape");
+  await expect(
+    drawer.getByRole("button", { name: "Rename", exact: true }),
+  ).toBeHidden();
+  await expect(drawer).toBeVisible();
+
   // Escape while renaming a folder cancels the rename, not the drawer.
-  await drawer
-    .getByRole("button", { name: "Rename or delete Frontend" })
-    .click();
+  await frontendMenu.click();
   await drawer.getByRole("button", { name: "Rename", exact: true }).click();
   const rename = drawer.getByRole("textbox", { name: "New name for Frontend" });
   await expect(rename).toBeFocused();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDroppable } from "@dnd-kit/core";
 import { FOLDER_NAME_MAX } from "@/lib/field-limits";
@@ -8,6 +8,7 @@ import { callApi, type ApiResult } from "@/lib/api-client";
 import { folderDeleteText } from "@/lib/folder-delete";
 import { folderNameAction } from "@/lib/folder-name-input";
 import { ARCHIVE_DROP_ID, UNORGANIZED_DROP_ID } from "@/lib/card-drop";
+import FolderMenu from "@/components/FolderMenu";
 import { useToast } from "@/components/Toaster";
 import { useKeepFocus } from "@/components/useKeepFocus";
 import type { Folder } from "@/lib/library-types";
@@ -246,10 +247,6 @@ export default function FolderSidebar({
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
-  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
-  // The first Delete in a folder's menu arms it; the second deletes. Closing
-  // the menu disarms it.
-  const [deleteArmed, setDeleteArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedName, setFailedName] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -257,34 +254,11 @@ export default function FolderSidebar({
   // answers, so the input can't take a second save in between.
   const [saving, startSaving] = useTransition();
   const [, startDeleting] = useTransition();
-  const menuRef = useRef<HTMLDivElement>(null);
   // Saving a name, Escape, and Delete all take away what had focus: the name
   // field, or the folder's menu and then its row. Focus goes to the folder
   // that was saved, the one after a deleted one, or the + button when
   // there's nothing to go to (docs/adr/0082).
   const foldersRef = useKeepFocus<HTMLDivElement>(folders.map((f) => f.id));
-  // What the open folder's armed Delete warns about. Only one menu is open at
-  // a time, so it's worked out once, for that folder.
-  const deleteNote = menuOpenId
-    ? folderDeleteText(
-        folders.find((f) => f.id === menuOpenId)?._count.snippets ?? 0,
-        archivedByFolder[menuOpenId] ?? 0,
-      ).note
-    : null;
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpenId(null);
-        setDeleteArmed(false);
-      }
-    }
-    if (menuOpenId) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [menuOpenId]);
-
   function cancelCreate() {
     setCreating(false);
     setNewName("");
@@ -356,17 +330,9 @@ export default function FolderSidebar({
     );
   }
 
-  function openMenu(id: string | null) {
-    setMenuOpenId(id);
-    setDeleteArmed(false);
-  }
-
+  // The second press of Delete in the folder's menu. The first one, which
+  // arms it, stays inside FolderMenu.
   function handleDelete(id: string) {
-    if (!deleteArmed) {
-      setDeleteArmed(true);
-      return;
-    }
-    openMenu(null);
     setError(null);
     setDeletingId(id);
     startDeleting(async () => {
@@ -395,7 +361,6 @@ export default function FolderSidebar({
   function startEdit(folder: Folder) {
     setEditingId(folder.id);
     setEditingName(folder.name);
-    openMenu(null);
     setError(null);
     setFailedName(null);
   }
@@ -664,47 +629,27 @@ export default function FolderSidebar({
                 </DroppableFolder>
               )}
 
-              {/* Hover reveals it with a mouse, and keyboard focus anywhere in
+              {/* Hover reveals ⋯ with a mouse, and keyboard focus anywhere in
                 the row does the same, so Tab never lands on an invisible
-                button. A touch screen can't hover, so there it's always
-                shown, with the count moved aside for it. */}
+                button. It stays shown while its menu is open, so the menu
+                doesn't hang from nothing when the pointer moves away. A
+                touch screen can't hover, so there it's always shown, with
+                the count moved aside for it. While renaming, the name field
+                takes the row, menu and all. */}
               {editingId !== folder.id && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openMenu(menuOpenId === folder.id ? null : folder.id);
-                  }}
-                  aria-label={`Rename or delete ${folder.name}`}
-                  aria-expanded={menuOpenId === folder.id}
-                  className={`absolute right-3 top-1/2 -translate-y-1/2 h-6 ${RIGHT_COLUMN} rounded-box text-fg-subtle hover:text-fg opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 pointer-coarse:opacity-100 transition`}
-                >
-                  ⋯
-                </button>
-              )}
-
-              {menuOpenId === folder.id && (
-                <div
-                  ref={menuRef}
-                  className="absolute right-0 top-full mt-1 bg-surface-raised border border-line-strong rounded-box shadow-popover z-10 overflow-hidden"
-                >
-                  <button
-                    onClick={() => startEdit(folder)}
-                    className="block w-full text-left px-4 py-2 text-sm text-fg-muted hover:bg-surface-hover"
-                  >
-                    Rename
-                  </button>
-                  {deleteArmed && deleteNote && (
-                    <p className="px-4 pt-2 text-xs text-fg-subtle max-w-48">
-                      {deleteNote}
-                    </p>
-                  )}
-                  <button
-                    onClick={() => handleDelete(folder.id)}
-                    className="block w-full text-left px-4 py-2 text-sm text-danger-text hover:bg-surface-hover"
-                  >
-                    {deleteArmed ? "Confirm delete" : "Delete"}
-                  </button>
-                </div>
+                <FolderMenu
+                  name={folder.name}
+                  deleteNote={
+                    folderDeleteText(
+                      folder._count.snippets,
+                      archivedByFolder[folder.id] ?? 0,
+                    ).note
+                  }
+                  onRename={() => startEdit(folder)}
+                  onDelete={() => handleDelete(folder.id)}
+                  busy={deletingId === folder.id}
+                  className={`absolute right-3 top-1/2 -translate-y-1/2 h-6 ${RIGHT_COLUMN} rounded-box text-fg-subtle hover:text-fg opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100 transition`}
+                />
               )}
             </div>
           ))}

@@ -131,6 +131,14 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   });
   await expect(folderMenu).toBeFocused();
   await expect(folderMenu).toHaveCSS("opacity", "1");
+  // It opens like Move and Theme (useDisclosureMenu): focus goes to Rename,
+  // and Escape closes it and puts focus back on ⋯.
+  const rename = sidebar.getByRole("button", { name: "Rename", exact: true });
+  await page.keyboard.press("Enter");
+  await expect(rename).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(rename).toBeHidden();
+  await expect(folderMenu).toBeFocused();
 
   // Making and deleting a folder from the keyboard. Each step removes what
   // had focus, and focus goes to what took its place, not back to the top
@@ -159,12 +167,16 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
     .getByRole("button", { name: "Rename or delete Scratch" })
     .focus();
   await page.keyboard.press("Enter");
-  await page.keyboard.press(tabKey(page));
-  await page.keyboard.press(tabKey(page));
+  // Down from Rename goes to Delete. The first Enter arms it, and focus
+  // stays on it for the second.
+  await page.keyboard.press("ArrowDown");
   await expect(
     sidebar.getByRole("button", { name: "Delete", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(
+    sidebar.getByRole("button", { name: "Confirm delete" }),
+  ).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(scratch).toBeHidden();
   await expect(folderRows.nth(takesItsPlace)).toBeFocused();
@@ -615,6 +627,18 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   await page.mouse.click(5, 5);
   await expect(
     sidebar.getByRole("button", { name: "Confirm delete" }),
+  ).toBeHidden();
+  // Opening it again starts over at a plain Delete.
+  const frontendMenu = sidebar.getByRole("button", {
+    name: "Rename or delete Frontend",
+  });
+  await frontendMenu.click();
+  await expect(
+    sidebar.getByRole("button", { name: "Delete", exact: true }),
+  ).toBeVisible();
+  await frontendMenu.click();
+  await expect(
+    sidebar.getByRole("button", { name: "Delete", exact: true }),
   ).toBeHidden();
   await archiveRow.click();
   await card("Debounce")

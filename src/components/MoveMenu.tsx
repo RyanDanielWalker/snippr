@@ -15,7 +15,7 @@ import { useDisclosureMenu } from "./useDisclosureMenu";
  * a list of ordinary buttons, with `aria-expanded` saying which. Tab moves
  * through the list like anything else on the page, and the arrow keys work
  * too. Escape closes it and puts focus back on Move. That behavior lives in
- * useDisclosureMenu, which the theme picker shares.
+ * useDisclosureMenu, which the theme picker and the folder menu share.
  *
  * It sits inside the card, so its clicks and presses stop here. Otherwise a
  * click would also open the preview, and a press would start a drag.

@@ -5,7 +5,8 @@ import { useEffect, useId, useRef, useState } from "react";
 /**
  * A *disclosure menu*: a button that shows and hides a short list of ordinary
  * buttons, with `aria-expanded` on the button saying which. The Move menu on
- * a card (ADR 0073) and the theme picker (ADR 0078) both work this way:
+ * a card (ADR 0073), the theme picker (ADR 0078), and a folder's ⋯ menu
+ * (FolderMenu) all work this way:
  *
  * - Opening moves focus to the first button in the list.
  * - The arrow keys move through the list, wrapping at the ends. Tab works too,
