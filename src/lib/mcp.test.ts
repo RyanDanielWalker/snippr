@@ -316,6 +316,21 @@ describe("save_snippet", () => {
     expect(deps.snippets.create).not.toHaveBeenCalled();
   });
 
+  // The MCP client's JSON goes through JSON.stringify on its way to the
+  // API's schema, which writes a lone half back out as "\ud83d", so the
+  // schema still sees it.
+  it("won't save half of an emoji, and says so", async () => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps);
+    const result = await call(client, "save_snippet", {
+      ...fields,
+      title: "Party \ud83d",
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^The title has a broken character/);
+    expect(deps.snippets.create).not.toHaveBeenCalled();
+  });
+
   it("won't save into someone else's folder", async () => {
     const { deps } = fakeDeps();
     const client = await connect(deps);

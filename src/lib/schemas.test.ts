@@ -267,7 +267,7 @@ describe("searchSchema", () => {
   });
 });
 
-// Postgres refuses the null character (`null-character.db.test.ts`), so
+// Postgres refuses the null character (`unstorable-text.db.test.ts`), so
 // every string a request sends is checked for one, and a request with one
 // gets a 400 with a message instead of a 500 (docs/adr/0084).
 describe("the null character", () => {
@@ -367,5 +367,59 @@ describe("the null character", () => {
     expect(createSnippetSchema.parse({ ...validSnippet, code }).code).toBe(
       code,
     );
+  });
+});
+
+// Half of an emoji on its own makes Prisma throw before the query is sent
+// (`unstorable-text.db.test.ts`), so it gets a 400 too. Every field is built
+// on the same `text` helper, which the table above already shows, so a few
+// fields are enough here.
+describe("a lone surrogate", () => {
+  // 😀 is "😀": a high half, then a low half.
+  const high = "\ud83d";
+  const low = "\ude00";
+  const broken = (what: string) =>
+    `${what} has a broken character in it, half of an emoji or symbol. Take it out and try again.`;
+
+  it("refuses a high half with nothing after it", () => {
+    expect(
+      errorFor(createSnippetSchema, { ...validSnippet, title: `a${high}` }),
+    ).toBe(broken("The title"));
+  });
+
+  it("refuses a low half with nothing before it", () => {
+    expect(
+      errorFor(createSnippetSchema, { ...validSnippet, code: `${low}x` }),
+    ).toBe(broken("The code"));
+  });
+
+  it("refuses the two halves in the wrong order", () => {
+    expect(
+      errorFor(createSnippetSchema, { ...validSnippet, tags: [low + high] }),
+    ).toBe(broken("A tag"));
+  });
+
+  it("refuses one in an id, a search, and code to describe", () => {
+    expect(errorFor(deleteByIdSchema, { id: high })).toBe(broken("That id"));
+    expect(errorFor(searchSchema, { query: high })).toBe(broken("The search"));
+    expect(
+      errorFor(describeSchema, { code: high, language: "typescript" }),
+    ).toBe(broken("The code"));
+  });
+
+  it("keeps a whole emoji", () => {
+    const title = `Party ${high}${low}`;
+    expect(createSnippetSchema.parse({ ...validSnippet, title }).title).toBe(
+      "Party 😀",
+    );
+  });
+
+  it("names the null character first when there are both", () => {
+    expect(
+      errorFor(createSnippetSchema, {
+        ...validSnippet,
+        title: `a\u0000${high}`,
+      }),
+    ).toMatch(/^The title has an invisible null character/);
   });
 });

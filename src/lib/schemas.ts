@@ -10,7 +10,7 @@
  * No `.default()` anywhere: snippet PATCH reuses these fields as optional,
  * and a default would quietly fill in fields the request left out.
  *
- * Every string is built on `text`, which refuses the null character.
+ * Every string is built on `text`, which refuses what Postgres can't store.
  */
 
 import { z } from "zod";
@@ -25,23 +25,33 @@ import {
 const n = (value: number) => value.toLocaleString("en-US");
 
 /**
- * A string with no null character (`\u0000`, the character with code zero).
+ * A string the database can store. `what` names the field, like "The title".
  *
- * Postgres can't keep one in a text column, and refuses it in a lookup by id
- * too, so a request carrying one used to pass these checks and then fail in
- * the database as a 500 (`null-character.db.test.ts`, docs/adr/0084). It's
- * invisible, so the message says what to look for. `what` names the field,
- * like "The title".
+ * Two kinds of text pass a plain `z.string()` and then fail on the way into
+ * Postgres, which the handlers' catch-all used to answer with a 500. Each is
+ * refused here with its own message instead (`unstorable-text.db.test.ts`):
  *
- * The check runs before `.trim()` and the length checks, so it's the message
- * that shows when there's more than one problem: it's the one a person can't
- * see for themselves.
+ * - The null character (`\u0000`, the character with code zero). Postgres
+ *   can't keep one in a text value, and refuses it in a lookup by id too
+ *   (docs/adr/0084). It's invisible, so the message says what to look for.
+ * - A lone surrogate. JavaScript stores an emoji like 😀 as two halves,
+ *   called surrogates, that only mean something together. JSON can carry one
+ *   half alone, like `"\ud800"`, and Prisma's client throws on it before the
+ *   query is sent. `isWellFormed()` is false for a string with one. Ryan
+ *   chose refusing it over replacing it with � on 2026-11-30 (ROADMAP.md).
+ *
+ * These run before `.trim()` and the length checks, so their message is the
+ * one that shows when there's more than one problem: they're the ones a
+ * person can't see for themselves.
  */
 function text(typeError: string, what: string) {
   return z
     .string({ error: typeError })
     .refine((value) => !value.includes("\u0000"), {
       error: `${what} has an invisible null character (\\u0000) in it. Take it out and try again.`,
+    })
+    .refine((value) => value.isWellFormed(), {
+      error: `${what} has a broken character in it, half of an emoji or symbol. Take it out and try again.`,
     });
 }
 
