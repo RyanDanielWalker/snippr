@@ -585,7 +585,7 @@ src/
 │   ├── sign-in-errors.ts       Login error messages (tested)
 │   ├── site.ts                 Site URL, name, and description for metadata (tested)
 │   ├── snippet-form.ts         The snippet form's starting fields, change check, request body, and whether to say "code" or "prompt" (tested)
-│   ├── snippet-date.ts         "Nov 16", or "Nov 16, 2025" in an earlier year, in a given time zone (tested)
+│   ├── snippet-date.ts         "Nov 16, 2026", always with the year, in a given time zone (tested)
 │   ├── snippet-cap.ts          Snippet cap: 50 per member, 10 per guest (tested)
 │   ├── snippets.ts             /api/snippets: sign-in, validation, then the cap or ownership; restore, delete forever, and /api/trash's empty (tested)
 │   ├── schemas.ts              zod schemas for every request body (tested)
