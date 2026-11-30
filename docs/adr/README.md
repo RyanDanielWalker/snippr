@@ -115,5 +115,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0081](./0081-add-keeping-focus-on-generate-to-1-6.md) | Add keeping focus on Generate to 1.6 | Accepted; its follow-up done in [0082](./0082-keep-keyboard-focus-when-a-button-is-busy-or-its-item-leaves.md) |
 | [0082](./0082-keep-keyboard-focus-when-a-button-is-busy-or-its-item-leaves.md) | Keep keyboard focus when a button is busy or its item leaves | Accepted; guard test and press checks superseded by [0083](./0083-one-helper-for-unavailable-buttons-a-lint-rule-and-a-safari-check.md) |
 | [0083](./0083-one-helper-for-unavailable-buttons-a-lint-rule-and-a-safari-check.md) | One helper for unavailable buttons, a lint rule, and a Safari check | Accepted |
+| [0084](./0084-close-1-6-scope-1-6-1-to-rough-edges-then-1-7-to-a-command-palette.md) | Close 1.6, scope 1.6.1 to rough edges people hit, then 1.7 to a command palette | Accepted |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
