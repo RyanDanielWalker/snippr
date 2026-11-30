@@ -17,7 +17,7 @@ export default function CreatedDate({
   const timeZone = useTimeZone();
   return (
     <time dateTime={iso} className={className}>
-      {formatCreated(iso, new Date(), timeZone)}
+      {formatCreated(iso, timeZone)}
     </time>
   );
 }
