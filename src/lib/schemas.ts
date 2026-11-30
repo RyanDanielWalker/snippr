@@ -9,6 +9,8 @@
  *
  * No `.default()` anywhere: snippet PATCH reuses these fields as optional,
  * and a default would quietly fill in fields the request left out.
+ *
+ * Every string is built on `text`, which refuses the null character.
  */
 
 import { z } from "zod";
@@ -22,10 +24,30 @@ import {
 
 const n = (value: number) => value.toLocaleString("en-US");
 
-/** A trimmed, non-empty string up to `max` characters, one message for any failure. */
-function requiredText(max: number, message: string) {
+/**
+ * A string with no null character (`\u0000`, the character with code zero).
+ *
+ * Postgres can't keep one in a text column, and refuses it in a lookup by id
+ * too, so a request carrying one used to pass these checks and then fail in
+ * the database as a 500 (`null-character.db.test.ts`, docs/adr/0084). It's
+ * invisible, so the message says what to look for. `what` names the field,
+ * like "The title".
+ *
+ * The check runs before `.trim()` and the length checks, so it's the message
+ * that shows when there's more than one problem: it's the one a person can't
+ * see for themselves.
+ */
+function text(typeError: string, what: string) {
   return z
-    .string({ error: message })
+    .string({ error: typeError })
+    .refine((value) => !value.includes("\u0000"), {
+      error: `${what} has an invisible null character (\\u0000) in it. Take it out and try again.`,
+    });
+}
+
+/** A trimmed, non-empty string up to `max` characters, one message for any failure. */
+function requiredText(max: number, message: string, what: string) {
+  return text(message, what)
     .trim()
     .min(1, { error: message })
     .max(max, { error: message });
@@ -35,9 +57,12 @@ function body<Shape extends z.ZodRawShape>(shape: Shape) {
   return z.object(shape, { error: "Expected a JSON object." });
 }
 
-const id = z.string({ error: "The request needs an id." }).min(1, {
+const id = text("The request needs an id.", "That id").min(1, {
   error: "The request needs an id.",
 });
+
+/** The same check on its own, for `getSnippet`, whose id doesn't come in a body. */
+export const idSchema = id;
 
 const language = z.enum(LANGUAGES, { error: "Pick a language from the list." });
 
@@ -45,17 +70,16 @@ const snippetFields = {
   title: requiredText(
     SNIPPET_LIMITS.title,
     `A title is required, up to ${n(SNIPPET_LIMITS.title)} characters.`,
+    "The title",
   ),
   // Not trimmed: leading whitespace is indentation.
-  code: z
-    .string({ error: "A snippet can't be empty." })
+  code: text("A snippet can't be empty.", "The code")
     .min(1, { error: "A snippet can't be empty." })
     .max(SNIPPET_LIMITS.code, {
       error: `That snippet is too long. The limit is ${n(SNIPPET_LIMITS.code)} characters.`,
     }),
   language,
-  description: z
-    .string({ error: "A description has to be text." })
+  description: text("A description has to be text.", "The description")
     .max(SNIPPET_LIMITS.description, {
       error: `Descriptions max out at ${n(SNIPPET_LIMITS.description)} characters.`,
     })
@@ -65,6 +89,7 @@ const snippetFields = {
       requiredText(
         SNIPPET_LIMITS.tagLength,
         `Tags can be up to ${n(SNIPPET_LIMITS.tagLength)} characters each.`,
+        "A tag",
       ),
       { error: "Tags have to be a list." },
     )
@@ -72,8 +97,7 @@ const snippetFields = {
       error: `That's more than ${n(SNIPPET_LIMITS.tags)} tags.`,
     }),
   // null or missing means Unorganized. Ownership is checked in the handler.
-  folderId: z
-    .string({ error: "That isn't a folder id." })
+  folderId: text("That isn't a folder id.", "That folder id")
     .min(1, { error: "That isn't a folder id." })
     .nullish(),
 };
@@ -117,6 +141,7 @@ export const deleteSnippetSchema = body({
 const folderName = requiredText(
   FOLDER_NAME_MAX,
   `A folder name is required, up to ${n(FOLDER_NAME_MAX)} characters.`,
+  "The folder name",
 );
 
 export const createFolderSchema = body({ name: folderName });
@@ -126,16 +151,14 @@ export const renameFolderSchema = body({ id, name: folderName });
 // Empty code and empty queries are allowed through; the handlers answer
 // them without calling Claude.
 export const describeSchema = body({
-  code: z
-    .string({ error: "A snippet has to be text." })
-    .max(SNIPPET_LIMITS.code, {
-      error: `That snippet is too long to describe. The limit is ${n(SNIPPET_LIMITS.code)} characters.`,
-    }),
+  code: text("A snippet has to be text.", "The code").max(SNIPPET_LIMITS.code, {
+    error: `That snippet is too long to describe. The limit is ${n(SNIPPET_LIMITS.code)} characters.`,
+  }),
   language,
 });
 
 export const searchSchema = body({
-  query: z.string({ error: "A search has to be text." }).max(SEARCH_QUERY_MAX, {
+  query: text("A search has to be text.", "The search").max(SEARCH_QUERY_MAX, {
     error: `That search is too long. The limit is ${n(SEARCH_QUERY_MAX)} characters.`,
   }),
 });
@@ -144,5 +167,6 @@ export const createTokenSchema = body({
   name: requiredText(
     TOKEN_NAME_MAX,
     `Give the token a name, up to ${n(TOKEN_NAME_MAX)} characters.`,
+    "The token name",
   ),
 });

@@ -1,0 +1,81 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { snippetStore } from "@/lib/library-store";
+import { createSnippet, getSnippet } from "@/lib/snippets";
+
+// Why the schemas refuse the null character (`\u0000`), and proof that they
+// do (docs/adr/0084). Postgres can't keep one in a text value: a write or a
+// lookup that carries one throws "invalid byte sequence for encoding UTF8:
+// 0x00" (error 22021). Before `schemas.ts` checked for it, that throw
+// reached the handler's catch-all and the client got a 500.
+
+let userId: string;
+
+beforeEach(async () => {
+  await prisma.user.deleteMany();
+  ({ id: userId } = await prisma.user.create({
+    data: { name: "nul", email: "nul@example.com" },
+  }));
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+const snippet = (fields: { title?: string; tags?: string[] }) =>
+  prisma.snippet.create({
+    data: {
+      userId,
+      title: "Fine",
+      code: "x",
+      language: "typescript",
+      tags: [],
+      ...fields,
+    },
+  });
+
+describe("Postgres and the null character", () => {
+  it("refuses one in a text column", async () => {
+    await expect(snippet({ title: "abc\u0000" })).rejects.toThrow(
+      /invalid byte sequence for encoding \\?"UTF8\\?": 0x00/,
+    );
+  });
+
+  it("refuses one in a text array", async () => {
+    await expect(snippet({ tags: ["a\u0000b"] })).rejects.toThrow(/0x00/);
+  });
+
+  it("refuses one in a lookup by id, not just in a write", async () => {
+    await expect(
+      prisma.snippet.findFirst({ where: { id: "abc\u0000", userId } }),
+    ).rejects.toThrow(/0x00/);
+  });
+});
+
+describe("the handlers on the Prisma store", () => {
+  const user = () => ({ id: userId, isGuest: false });
+
+  it("answer a create with one with a 400, and store nothing", async () => {
+    const res = await createSnippet(
+      snippetStore,
+      user(),
+      new Request("http://localhost/api/snippets", {
+        method: "POST",
+        body: JSON.stringify({
+          title: "abc\u0000",
+          code: "x",
+          language: "typescript",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/null character/);
+    expect(await prisma.snippet.count()).toBe(0);
+  });
+
+  it("answer a lookup with one with a 400", async () => {
+    const res = await getSnippet(snippetStore, user(), "abc\u0000");
+    expect(res.status).toBe(400);
+  });
+});

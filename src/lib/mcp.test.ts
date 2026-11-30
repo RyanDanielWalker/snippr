@@ -254,6 +254,21 @@ describe("get_snippet", () => {
     expect(text(result)).toBe("Snippet not found.");
     expect(text(result)).not.toContain("Their secret");
   });
+
+  // Postgres refuses the null character even in a lookup, and this id never
+  // passes through a schema in a body (docs/adr/0084).
+  it("answers an id with a null character without asking the store", async () => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps);
+    const result = await call(client, "get_snippet", {
+      id: "snippet-mine\u0000",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^That id has an invisible null character/);
+    expect(deps.snippets.get).not.toHaveBeenCalled();
+    expect(deps.log).not.toHaveBeenCalled();
+  });
 });
 
 describe("save_snippet", () => {
@@ -287,6 +302,18 @@ describe("save_snippet", () => {
     });
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/up to 200 characters/);
+  });
+
+  it("won't save a null character, and says so", async () => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps);
+    const result = await call(client, "save_snippet", {
+      ...fields,
+      code: "a\u0000b",
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^The code has an invisible null character/);
+    expect(deps.snippets.create).not.toHaveBeenCalled();
   });
 
   it("won't save into someone else's folder", async () => {

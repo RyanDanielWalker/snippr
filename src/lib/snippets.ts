@@ -13,6 +13,7 @@ import type { ApiUser } from "@/lib/auth";
 import {
   createSnippetSchema,
   deleteSnippetSchema,
+  idSchema,
   updateSnippetSchema,
 } from "@/lib/schemas";
 
@@ -139,6 +140,9 @@ export async function listSnippets(
 /**
  * One snippet by id. Not behind a Route Handler: the interface already has
  * every snippet, so only the MCP server asks for one (docs/adr/0024).
+ *
+ * The id doesn't come in a body, so no schema has seen it yet. It gets the
+ * same check here, which keeps a null character from reaching Postgres.
  */
 export async function getSnippet(
   store: SnippetStore,
@@ -146,6 +150,8 @@ export async function getSnippet(
   id: string,
 ): Promise<Response> {
   if (!user) return unauthorized();
+  const checked = idSchema.safeParse(id);
+  if (!checked.success) return apiError(400, checked.error.issues[0].message);
   const snippet = await store.get(id, user.id);
   if (!snippet) return snippetNotFound();
   return Response.json(snippet);

@@ -4,8 +4,11 @@ import { SEARCH_QUERY_MAX, SNIPPET_LIMITS } from "./field-limits";
 import {
   createFolderSchema,
   createSnippetSchema,
+  createTokenSchema,
   deleteByIdSchema,
+  deleteSnippetSchema,
   describeSchema,
+  idSchema,
   renameFolderSchema,
   searchSchema,
   updateSnippetSchema,
@@ -260,6 +263,109 @@ describe("searchSchema", () => {
   it("rejects a query that isn't text", () => {
     expect(errorFor(searchSchema, { query: ["a"] })).toBe(
       "A search has to be text.",
+    );
+  });
+});
+
+// Postgres refuses the null character (`null-character.db.test.ts`), so
+// every string a request sends is checked for one, and a request with one
+// gets a 400 with a message instead of a 500 (docs/adr/0084).
+describe("the null character", () => {
+  const nul = "\u0000";
+  const cases: [string, z.ZodType, unknown, string][] = [
+    [
+      "a title",
+      createSnippetSchema,
+      { ...validSnippet, title: `a${nul}b` },
+      "The title",
+    ],
+    [
+      "code",
+      createSnippetSchema,
+      { ...validSnippet, code: `x${nul}` },
+      "The code",
+    ],
+    [
+      "a description",
+      createSnippetSchema,
+      { ...validSnippet, description: nul },
+      "The description",
+    ],
+    [
+      "a tag",
+      createSnippetSchema,
+      { ...validSnippet, tags: ["ok", `t${nul}`] },
+      "A tag",
+    ],
+    [
+      "a folder id",
+      createSnippetSchema,
+      { ...validSnippet, folderId: `f${nul}` },
+      "That folder id",
+    ],
+    [
+      "an id on update",
+      updateSnippetSchema,
+      { id: `s${nul}`, title: "Fine" },
+      "That id",
+    ],
+    [
+      "a title on update",
+      updateSnippetSchema,
+      { id: "s1", title: `a${nul}` },
+      "The title",
+    ],
+    ["an id on delete", deleteSnippetSchema, { id: `s${nul}` }, "That id"],
+    ["an id on any delete", deleteByIdSchema, { id: `s${nul}` }, "That id"],
+    [
+      "a new folder's name",
+      createFolderSchema,
+      { name: `n${nul}` },
+      "The folder name",
+    ],
+    [
+      "a folder's new name",
+      renameFolderSchema,
+      { id: "f1", name: `n${nul}` },
+      "The folder name",
+    ],
+    ["a token name", createTokenSchema, { name: `n${nul}` }, "The token name"],
+    [
+      "code to describe",
+      describeSchema,
+      { code: nul, language: "typescript" },
+      "The code",
+    ],
+    ["a search", searchSchema, { query: `q${nul}` }, "The search"],
+  ];
+
+  it.each(cases)(
+    "refuses one in %s, and says which field",
+    (_, schema, body, what) => {
+      expect(errorFor(schema, body)).toBe(
+        `${what} has an invisible null character (\\u0000) in it. Take it out and try again.`,
+      );
+    },
+  );
+
+  it("refuses one in an id that doesn't come in a body", () => {
+    expect(idSchema.safeParse(`s${nul}`).success).toBe(false);
+    expect(idSchema.safeParse("s1").success).toBe(true);
+  });
+
+  it("says so first when a field has other problems too", () => {
+    // Too long and a null character: the one a person can't see wins.
+    const title = "x".repeat(SNIPPET_LIMITS.title + 1) + nul;
+    expect(errorFor(createSnippetSchema, { ...validSnippet, title })).toMatch(
+      /^The title has an invisible null character/,
+    );
+  });
+
+  it("still lets every other control character through in code", () => {
+    // A tab and a form feed are fine in Postgres and turn up in real code.
+    const code = "\tindented\fpage";
+    expect(createSnippetSchema.parse({ ...validSnippet, code }).code).toBe(
+      code,
     );
   });
 });
