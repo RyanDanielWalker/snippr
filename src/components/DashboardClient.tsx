@@ -404,10 +404,6 @@ export default function DashboardClient({
         pickByIds(aiResultIds, active)
       : filtered;
 
-  // Deleting, archiving, restoring, or moving a card takes it out of the
-  // view, and the button that was pressed goes with it. Focus goes to the
-  // card that took its place, or the heading or empty state when none are
-  // left, instead of falling back to the top of the page (docs/adr/0082).
   // A preview whose card left the view closes with it, so it can't come
   // back on its own when the card does. Changing state while rendering, like
   // the folder check above.
@@ -418,6 +414,10 @@ export default function DashboardClient({
     setPreviewId(null);
   }
 
+  // Deleting, archiving, restoring, or moving a card takes it out of the
+  // view, and the button that was pressed goes with it. Focus goes to the
+  // card that took its place, or the heading or empty state when none are
+  // left, instead of falling back to the top of the page (docs/adr/0082).
   const resultsRef = useKeepFocus<HTMLDivElement>(
     aiLoading ? [] : displaySnippets.map((s) => s.id),
   );

@@ -8,6 +8,7 @@ import {
   stepIndex,
   type PaletteCommand,
 } from "@/lib/command-palette";
+import { SEARCH_QUERY_MAX } from "@/lib/field-limits";
 import { shortcutFor } from "@/lib/shortcuts";
 import { unavailableButton } from "@/lib/unavailable-button";
 
@@ -68,6 +69,9 @@ export default function CommandPalette({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    // Enter also confirms a character being built with an input method,
+    // like Japanese kana turning into kanji. That Enter isn't for us.
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       // The arrows would move the caret to the start or end of the text.
       e.preventDefault();
@@ -105,6 +109,8 @@ export default function CommandPalette({
           ref={inputRef}
           type="text"
           role="combobox"
+          // Ask AI sends what's typed as a search, which has this limit.
+          maxLength={SEARCH_QUERY_MAX}
           aria-label="Jump to a snippet, folder, or action"
           aria-expanded="true"
           aria-controls={listId}
