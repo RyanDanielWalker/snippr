@@ -21,6 +21,8 @@ export default function SnippetCard({
   moving = false,
   now,
   onMove,
+  previewOpen,
+  onPreviewChange,
 }: {
   snippet: Snippet;
   folders: Folder[];
@@ -36,6 +38,12 @@ export default function SnippetCard({
    * it, or with no folders, the card has no Move button.
    */
   onMove?: (targetId: string) => void;
+  /**
+   * Whether this card's preview is open. The dashboard keeps it, so the
+   * dashboard can open a preview too.
+   */
+  previewOpen: boolean;
+  onPreviewChange: (open: boolean) => void;
 }) {
   const { copy, copied } = useCopy(snippet.code);
   const isArchived = Boolean(snippet.archivedAt);
@@ -47,7 +55,6 @@ export default function SnippetCard({
   // Archived and deleted cards open, but can't be dragged.
   const fixed = isArchived || isDeleted;
   const [showEdit, setShowEdit] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
 
   // `attributes` would make the whole card a button (role, tabIndex), which
   // put Edit, Copy, and Delete inside a button. Only its description is
@@ -106,12 +113,12 @@ export default function SnippetCard({
           onClose={() => setShowEdit(false)}
         />
       )}
-      {showPreview && (
+      {previewOpen && (
         <SnippetModal
           snippet={snippet}
-          onClose={() => setShowPreview(false)}
+          onClose={() => onPreviewChange(false)}
           onEdit={() => {
-            setShowPreview(false);
+            onPreviewChange(false);
             setShowEdit(true);
           }}
         />
@@ -124,7 +131,7 @@ export default function SnippetCard({
         // A click anywhere opens the preview. So does Enter or Space on the
         // title button, whose click bubbles up to here. Edit, Copy, and the
         // rest stop theirs, so they never open it.
-        onClick={() => !isDragging && setShowPreview(true)}
+        onClick={() => !isDragging && onPreviewChange(true)}
         titleButton={{
           // "Press Enter to open the snippet...", from DndContext.
           "aria-describedby": attributes["aria-describedby"],

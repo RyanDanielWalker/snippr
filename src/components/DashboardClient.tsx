@@ -93,6 +93,9 @@ export default function DashboardClient({
   const router = useRouter();
   const toast = useToast();
   const [showModal, setShowModal] = useState(false);
+  // Which card's preview is open. Kept here rather than in the card, so the
+  // dashboard can open one too.
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [aiMode, setAiMode] = useState(false);
   // Ids, not snippets, so the results follow edits, moves, and deletes.
@@ -315,6 +318,16 @@ export default function DashboardClient({
   // view, and the button that was pressed goes with it. Focus goes to the
   // card that took its place, or the heading or empty state when none are
   // left, instead of falling back to the top of the page (docs/adr/0082).
+  // A preview whose card left the view closes with it, so it can't come
+  // back on its own when the card does. Changing state while rendering, like
+  // the folder check above.
+  if (
+    previewId !== null &&
+    (aiLoading || !displaySnippets.some((s) => s.id === previewId))
+  ) {
+    setPreviewId(null);
+  }
+
   const resultsRef = useKeepFocus<HTMLDivElement>(
     aiLoading ? [] : displaySnippets.map((s) => s.id),
   );
@@ -658,6 +671,10 @@ export default function DashboardClient({
                       moving={movingIds.has(snippet.id)}
                       now={now}
                       onMove={(targetId) => moveSnippet(snippet, targetId)}
+                      previewOpen={previewId === snippet.id}
+                      onPreviewChange={(open) =>
+                        setPreviewId(open ? snippet.id : null)
+                      }
                     />
                   ))}
                 </div>
