@@ -27,6 +27,13 @@ mkdirSync(OUT, { recursive: true });
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 375, height: 667 };
 
+// Every desktop shot says it's Chrome on a Mac, so the header's Jump to
+// button reads "⌘K" like the README, whichever machine takes the shot.
+// Playwright's own desktop Chrome says it's on Windows, which reads
+// "Ctrl K" (docs/adr/0086). Phones get no button, so they keep their own.
+const MAC_CHROME =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 function card(page: Page, title: string) {
   return page.getByRole("article", { name: title, exact: true });
 }
@@ -89,6 +96,7 @@ test("desktop: dashboard, AI search, every theme, the menu", async ({
   const context = await browser.newContext({
     viewport: DESKTOP,
     deviceScaleFactor: 2,
+    userAgent: MAC_CHROME,
   });
   const page = await context.newPage();
   await startDemo(page);
@@ -141,15 +149,14 @@ test("desktop: dashboard, AI search, every theme, the menu", async ({
 // The command palette open over the dashboard, in the default theme
 // (docs/adr/0086). "de" is typed because it shows a snippet, two actions,
 // and the Ask AI row, and nothing is cut off. A single "d" fills the box
-// past Ask AI, since the theme rows match "dark". The browser says it's a Mac, so the header's button
-// reads "⌘K" like the README, whichever machine takes the shot. It's opened
-// from that button rather than the key for the same reason.
+// past Ask AI, since the theme rows match "dark". It's opened from the
+// header's button rather than the key, so the shot doesn't depend on
+// whether the machine taking it is a Mac.
 test("palette: the command palette", async ({ browser }) => {
   const context = await browser.newContext({
     viewport: DESKTOP,
     deviceScaleFactor: 2,
-    userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    userAgent: MAC_CHROME,
   });
   const page = await context.newPage();
   await startDemo(page);
@@ -211,6 +218,7 @@ test("connect: a new token and its setup", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     viewport: DESKTOP,
     deviceScaleFactor: 2,
+    userAgent: MAC_CHROME,
   });
   await context.addCookies([
     { name: "next-auth.session-token", value: sessionToken, url: baseURL },
@@ -252,7 +260,10 @@ addEventListener("DOMContentLoaded", () => {
 
 async function recordedPage(browser: Browser) {
   // Start the demo off camera, then record from the dashboard on.
-  const setup = await browser.newContext({ viewport: DESKTOP });
+  const setup = await browser.newContext({
+    viewport: DESKTOP,
+    userAgent: MAC_CHROME,
+  });
   const setupPage = await setup.newPage();
   await startDemo(setupPage);
   const storageState = await setup.storageState();
@@ -261,6 +272,7 @@ async function recordedPage(browser: Browser) {
   const context = await browser.newContext({
     viewport: DESKTOP,
     storageState,
+    userAgent: MAC_CHROME,
     recordVideo: { dir: test.info().outputPath("video"), size: DESKTOP },
   });
   await context.addInitScript(POINTER);
