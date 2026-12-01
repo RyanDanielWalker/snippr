@@ -138,6 +138,29 @@ test("desktop: dashboard, AI search, every theme, the menu", async ({
   await context.close();
 });
 
+// The command palette open over the dashboard, in the default theme
+// (docs/adr/0086). "de" is typed because it shows a snippet, two actions,
+// and the Ask AI row, and nothing is cut off. A single "d" fills the box
+// past Ask AI, since the theme rows match "dark". The browser says it's a Mac, so the header's button
+// reads "⌘K" like the README, whichever machine takes the shot. It's opened
+// from that button rather than the key for the same reason.
+test("palette: the command palette", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: DESKTOP,
+    deviceScaleFactor: 2,
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  });
+  const page = await context.newPage();
+  await startDemo(page);
+  await page.getByRole("button", { name: "Jump to" }).click();
+  const palette = page.getByRole("dialog", { name: "Jump to" });
+  await palette.getByRole("combobox").fill("de");
+  await expect(palette.getByRole("option").last()).toContainText("Ask AI");
+  await shoot(page, "palette.png");
+  await context.close();
+});
+
 test("phone: every theme", async ({ browser }) => {
   const context = await browser.newContext({
     viewport: PHONE,

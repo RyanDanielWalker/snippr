@@ -46,6 +46,12 @@ Make a token on the Connect page, paste one line into your client, and ask it fo
 
 Tokens are stored as hashes and shown once. Each tool calls the same function as the matching API endpoint, so the ownership checks, the snippet cap, and the AI rate limit apply without a second copy of them.
 
+### Command palette
+
+![The command palette open over the dashboard with "de" typed: Debounce highlighted under Snippets, two actions, and an Ask AI row that searches with the same words](docs/images/palette.png)
+
+Press ⌘K (Ctrl+K on Windows and Linux), or Jump to in the header, and type a few letters. It lists the snippets, folders, and actions that match, and Enter goes to the highlighted one. A snippet in another folder opens there, with its preview up. The last row hands what you typed to AI search. It's built on the same focus and dialog code as the rest of the app, with no library, and its matching rules are plain functions with tests ([0086](docs/adr/0086-a-command-palette-and-four-shortcuts-built-on-our-own-hooks.md)).
+
 ### Themes
 
 <table>
