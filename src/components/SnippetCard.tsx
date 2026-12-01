@@ -40,7 +40,7 @@ export default function SnippetCard({
   onMove?: (targetId: string) => void;
   /**
    * Whether this card's preview is open. The dashboard keeps it, so the
-   * dashboard can open a preview too.
+   * command palette can open a snippet's preview too (docs/adr/0086).
    */
   previewOpen: boolean;
   onPreviewChange: (open: boolean) => void;

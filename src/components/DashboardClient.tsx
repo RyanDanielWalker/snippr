@@ -18,7 +18,10 @@ import SnippetFormModal from "@/components/SnippetFormModal";
 import EmptyTrashButton from "@/components/EmptyTrashButton";
 import FolderSidebar from "@/components/FolderSidebar";
 import { Wordmark } from "@/components/LogoMark";
-import { ThemePicker } from "@/components/ThemePicker";
+import { ThemePicker, useTheme } from "@/components/ThemePicker";
+import CommandPalette from "@/components/CommandPalette";
+import ShortcutsDialog from "@/components/ShortcutsDialog";
+import { useIsApple, useShortcuts } from "@/components/useShortcuts";
 import ThingsToTry, {
   saveTryState,
   useMarkTried,
@@ -45,6 +48,12 @@ import { sidebarCookie } from "@/lib/sidebar";
 import { setClosed } from "@/lib/things-to-try";
 import { archivedCountsByFolder } from "@/lib/folder-delete";
 import { dragAnnouncements, dropAction } from "@/lib/card-drop";
+import {
+  paletteCommands,
+  viewForSnippet,
+  type PaletteCommand,
+} from "@/lib/command-palette";
+import { paletteKeyLabel, type Shortcut } from "@/lib/shortcuts";
 import type { Snippet, Folder } from "@/lib/library-types";
 
 type Props = {
@@ -94,8 +103,21 @@ export default function DashboardClient({
   const toast = useToast();
   const [showModal, setShowModal] = useState(false);
   // Which card's preview is open. Kept here rather than in the card, so the
-  // dashboard can open one too.
+  // command palette can open one too (docs/adr/0086).
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const apple = useIsApple();
+  const { theme, choose: chooseTheme } = useTheme();
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Counts requests to focus the search box. Focus has to move in an effect:
+  // a command runs as the palette closes, and the palette's own cleanup
+  // puts focus back where it was before it opened. React runs that cleanup
+  // before this component's effects, so the search box gets the last word.
+  const [focusSearch, setFocusSearch] = useState(0);
+  useEffect(() => {
+    if (focusSearch > 0) searchRef.current?.focus();
+  }, [focusSearch]);
   const [search, setSearch] = useState("");
   const [aiMode, setAiMode] = useState(false);
   // Ids, not snippets, so the results follow edits, moves, and deletes.
@@ -208,8 +230,10 @@ export default function DashboardClient({
 
   const filtered = folderFiltered.filter((s) => matchesKeyword(s, search));
 
-  async function handleAiSearch() {
-    if (aiLoading || !search.trim()) return;
+  // The palette's Ask AI passes its own words, since `search` won't hold
+  // them until the next render.
+  async function handleAiSearch(query = search) {
+    if (aiLoading || !query.trim()) return;
     const isLatest = aiSearches.current.start();
     // Ticked when it's asked, not when it answers: the demo's AI may be used
     // up for the day, and the visitor has still found the feature.
@@ -219,7 +243,7 @@ export default function DashboardClient({
     setAiError(null);
 
     const result = await callApi<Snippet[]>("/api/snippets/search", "POST", {
-      query: search,
+      query,
     });
     if (!isLatest()) return;
     setAiLoading(false);
@@ -233,6 +257,72 @@ export default function DashboardClient({
 
   function handleSearchKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Enter" && aiMode) handleAiSearch();
+  }
+
+  function newSnippet() {
+    if (capStatus === "full") {
+      toast(snippetCapMessage(cap, user.isGuest), "error");
+      return;
+    }
+    setShowModal(true);
+  }
+
+  useShortcuts(apple, (shortcut: Shortcut) => {
+    if (shortcut === "palette") setPaletteOpen(true);
+    else if (shortcut === "search") setFocusSearch((n) => n + 1);
+    else if (shortcut === "new") newSnippet();
+    else setShortcutsOpen(true);
+  });
+
+  // What picking a row in the palette does. The palette has already closed.
+  function runCommand(command: PaletteCommand) {
+    const target = command.target;
+    switch (target.kind) {
+      case "snippet": {
+        const snippet = kept.find((s) => s.id === target.snippetId);
+        if (!snippet) return;
+        // Its preview opens from its card, so the card has to be on
+        // screen. If it isn't, go to where it lives and clear the search
+        // that might hide it. selectFolder also drops any AI results.
+        if (aiLoading || !displaySnippets.some((s) => s.id === snippet.id)) {
+          selectFolder(viewForSnippet(snippet));
+          setSearch("");
+        }
+        setPreviewId(snippet.id);
+        return;
+      }
+      case "view":
+        selectFolder(target.view);
+        return;
+      case "theme":
+        chooseTheme(target.theme);
+        return;
+      case "ai":
+        // Like typing the words with AI search on and pressing Enter.
+        if (!aiMode) setAiMode(true);
+        setSearch(target.query);
+        setFocusSearch((n) => n + 1);
+        handleAiSearch(target.query);
+        return;
+      case "action":
+        switch (target.action) {
+          case "new":
+            newSnippet();
+            return;
+          case "search":
+            setFocusSearch((n) => n + 1);
+            return;
+          case "shortcuts":
+            setShortcutsOpen(true);
+            return;
+          case "connect":
+            router.push("/connect");
+            return;
+          case "sign-out":
+            signOut({ callbackUrl: "/" });
+            return;
+        }
+    }
   }
 
   function handleModeToggle() {
@@ -385,6 +475,29 @@ export default function DashboardClient({
           onClose={() => setShowModal(false)}
         />
       )}
+      {paletteOpen && (
+        <CommandPalette
+          commands={paletteCommands({
+            snippets: kept,
+            folders,
+            unorganizedCount,
+            archivedCount: archived.length,
+            deletedCount: deleted.length,
+            isGuest: user.isGuest,
+            theme,
+            libraryFull: capStatus === "full" ? "Library full" : null,
+          })}
+          apple={apple}
+          onRun={runCommand}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
+      {shortcutsOpen && (
+        <ShortcutsDialog
+          apple={apple}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      )}
 
       <div className="max-w-7xl mx-auto px-4 py-6 sm:px-6 sm:py-8">
         {/* On a phone, a member's buttons don't fit beside the wordmark,
@@ -418,6 +531,23 @@ export default function DashboardClient({
                 className="w-8 h-8 rounded-full"
               />
             )}
+            {/* Not on a phone, which has no ⌘ or Ctrl key and a header
+                that already wraps (docs/adr/0086). */}
+            <button
+              onClick={() => setPaletteOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={paletteOpen}
+              aria-keyshortcuts={apple ? "Meta+K" : "Control+K"}
+              className="hidden sm:inline-flex items-center gap-2 text-xs case-control text-fg-subtle hover:text-fg transition"
+            >
+              Jump to
+              <kbd
+                aria-hidden
+                className="font-mono normal-case text-fg-subtle border border-line rounded-chip px-1.5 py-0.5"
+              >
+                {paletteKeyLabel(apple)}
+              </kbd>
+            </button>
             <ThemePicker className="text-xs case-control" />
             {!user.isGuest && (
               <Link
@@ -574,6 +704,7 @@ export default function DashboardClient({
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-8">
                 <div className="relative flex-1">
                   <input
+                    ref={searchRef}
                     type="text"
                     maxLength={SEARCH_QUERY_MAX}
                     aria-label={

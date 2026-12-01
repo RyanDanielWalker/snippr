@@ -1,7 +1,9 @@
 import { createElement, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import CommandPalette from "@/components/CommandPalette";
 import DashboardClient from "@/components/DashboardClient";
+import ShortcutsDialog from "@/components/ShortcutsDialog";
 import FolderSidebar from "@/components/FolderSidebar";
 import SnippetFormModal from "@/components/SnippetFormModal";
 import SnippetModal from "@/components/SnippetModal";
@@ -10,6 +12,7 @@ import {
   controlsInsideControls,
   unnamedControls,
 } from "@/lib/accessible-names";
+import { paletteCommands } from "@/lib/command-palette";
 import type { Folder, Snippet } from "@/lib/library-types";
 
 vi.mock("next/navigation", () => ({
@@ -158,5 +161,38 @@ describe("accessible names", () => {
     );
     expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*>✦ AI search/);
     expect(html).toMatch(/<img[^>]*alt=""/);
+  });
+
+  it("names the command palette's text box, and marks it as a combobox", () => {
+    const html = render(
+      createElement(CommandPalette, {
+        commands: paletteCommands({
+          snippets: [snippet],
+          folders,
+          unorganizedCount: 0,
+          archivedCount: 0,
+          deletedCount: 0,
+          isGuest: false,
+          theme: "default",
+          libraryFull: null,
+        }),
+        apple: true,
+        onRun: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(unnamedControls(html)).toEqual([]);
+    expect(html).toMatch(/<input[^>]*role="combobox"/);
+    // The first row starts highlighted, and the text box says so.
+    expect(html).toMatch(/aria-activedescendant="[^"]+-0"/);
+    expect(html).toMatch(/role="option"[^>]*aria-selected="true"/);
+  });
+
+  it("names everything in the shortcut list", () => {
+    const html = render(
+      createElement(ShortcutsDialog, { apple: false, onClose: () => {} }),
+    );
+    expect(unnamedControls(html)).toEqual([]);
+    expect(html).toContain("Ctrl K");
   });
 });

@@ -29,6 +29,20 @@ export function ThemeProvider({
 }
 
 /**
+ * The current theme, and a function that switches to another. The picker
+ * uses it, and so does the command palette (docs/adr/0086).
+ */
+export function useTheme() {
+  const { theme, setTheme } = use(ThemeContext);
+  function choose(next: Theme) {
+    if (next === theme) return;
+    applyTheme(next);
+    setTheme(next);
+  }
+  return { theme, choose };
+}
+
+/**
  * The Theme button in the dashboard and landing page headers, and the list of
  * themes it opens (ADR 0078). It's a disclosure menu, like Move on a card:
  * see useDisclosureMenu for how the keyboard works.
@@ -36,15 +50,13 @@ export function ThemeProvider({
  * Everything happens in the browser, with no request (applyTheme below).
  */
 export function ThemePicker({ className = "" }: { className?: string }) {
-  const { theme, setTheme } = use(ThemeContext);
+  const { theme, choose } = useTheme();
   const { open, close, toggle, buttonRef, listRef, listId, wrapperProps } =
     useDisclosureMenu();
 
   function pick(next: Theme) {
     close();
-    if (next === theme) return;
-    applyTheme(next);
-    setTheme(next);
+    choose(next);
   }
 
   return (
