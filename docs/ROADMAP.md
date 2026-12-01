@@ -1,6 +1,6 @@
 # Roadmap
 
-*Last updated: 2026-11-30*
+*Last updated: 2026-12-01*
 
 This roadmap came out of an October 2026 audit of the code and the live site. The goal is a project that holds up when someone actually clicks the link, reads the code, and asks how it works.
 
@@ -14,8 +14,8 @@ Phases run in order. Items inside a phase can ship in any order. Each item lands
 
 ### Phase 14: Keyboard
 
-- [ ] Command palette (⌘K) and keyboard shortcuts ([0084](./adr/0084-close-1-6-scope-1-6-1-to-rough-edges-then-1-7-to-a-command-palette.md)). Choices for Ryan first, each recorded in an ADR: which shortcuts, what the palette can do (open a snippet, run a search, switch folder or theme), how it looks, and whether to add a dependency or build it on what Move and Theme already share (`useDisclosureMenu`, `useDialogFocus`)
-- [ ] Move the version to `1.7.0`, tag it `v1.7`, and publish it as a GitHub Release. Same steps as 1.6.1, in "Releasing a version" in `docs/DEVELOPMENT.md`
+- [x] Command palette (⌘K) and keyboard shortcuts ([0084](./adr/0084-close-1-6-scope-1-6-1-to-rough-edges-then-1-7-to-a-command-palette.md)). Choices for Ryan first, each recorded in an ADR: which shortcuts, what the palette can do (open a snippet, run a search, switch folder or theme), how it looks, and whether to add a dependency or build it on what Move and Theme already share (`useDisclosureMenu`, `useDialogFocus`). Done on 2026-12-01 ([0086](./adr/0086-a-command-palette-and-four-shortcuts-built-on-our-own-hooks.md)). Ryan picked building it over adding `cmdk` or `kbar`, and for the other three said "I don't have an opinion here, do what you suggest", so they're Claude's recommendations. The palette lists snippets (library and archive), folders, and actions (New snippet, Search, a row per theme, Keyboard shortcuts, Connect, Sign out), and ends with `Ask AI: "..."` once anything is typed. It's a combobox in a `useDialogFocus` dialog (`src/components/CommandPalette.tsx`), with its rows and ranking in `src/lib/command-palette.ts`. The shortcuts are ⌘K (Ctrl+K off Apple devices), `/`, `N`, and `?`, the single keys only when not typing, and none while a dialog is open (`src/lib/shortcuts.ts`). A "Jump to ⌘K" button sits in the header from 640px wide. Opening a snippet from the palette meant moving whether its preview is open from `SnippetCard` up to `DashboardClient`. `e2e/palette.spec.ts` covers every kind of row and every key, and passes in Chromium, WebKit, and Firefox. Taking out the step that moves to a snippet's folder failed it, and letting single keys fire while typing failed `shortcuts.test.ts`. Not tried with a real screen reader (see Parked)
+- [ ] Move the version to `1.7.0`, tag it `v1.7`, and publish it as a GitHub Release. Same steps as 1.6.1, in "Releasing a version" in `docs/DEVELOPMENT.md`. The README names the palette but no screenshot shows it, and `npm run readme-images` takes none. Whether to add one is Ryan's call before the images are retaken
 
 ## Done
 
@@ -271,6 +271,7 @@ The backlog. Each item says why it matters and what it costs.
 
 Real improvements that aren't part of the current milestone. A few are things a visitor would see, like dragging on a touch screen; most are behind the scenes and not urgent at today's traffic.
 
+- Listen to the command palette with VoiceOver and NVDA ([0086](./adr/0086-a-command-palette-and-four-shortcuts-built-on-our-own-hooks.md)). It follows ARIA's combobox pattern, and `accessible-names.test.ts` checks its attributes, but nobody has heard whether each screen reader reads the highlighted row out as the arrow keys move. Safari's VoiceOver has been the least reliable with `aria-activedescendant`. If one doesn't, the usual fix is a polite live region that says the row. Found on 2026-12-01 while building it. Parked rather than under 1.7 because it needs a person at a screen reader, not code
 - OAuth for MCP clients, so claude.ai's web connectors can use Snippr without copying a token ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)). Tokens cover Claude Code and Cursor today. Means an authorization server: discovery metadata, client registration, PKCE, refresh tokens. Sits on top of the token table, not in place of it
 - Decide whether CI should run the full `npm audit`, development tools included ([0026](./adr/0026-audit-production-dependencies-in-ci.md)). It's empty since 2026-11-18 ([0063](./adr/0063-close-1-2-and-scope-1-2-1-to-dependency-housekeeping.md)), and CI only checks what ships to production, so a new advisory in ESLint or Vitest goes unnoticed until someone runs it by hand. The cost: an advisory in a lint or test tool with no clean fix yet, like `minimatch` from 2026-10-30 to 2026-11-18, would turn every run red. The job doesn't hold a deploy, but a red run makes the branch check for migrations harder to read ([0038](./adr/0038-push-commits-with-a-migration-to-a-branch-first.md))
 - Move to Node 26 before Node 24's support ends in April 2028 ([0064](./adr/0064-run-on-node-24-named-once-in-package-json-engines.md)). One line in `package.json` `engines`, plus `@types/node`. On Vercel, Node 26's `fetch` uses HTTP/2, and the Claude calls go through `fetch`, so try AI search and Generate on the live site after the deploy

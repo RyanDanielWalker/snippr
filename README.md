@@ -18,6 +18,7 @@ Snippr is a portfolio project, so the reasoning is part of what's on show. Every
 - **Prompts too.** Save one under the `prompt` language. It stays plain text, long lines wrap, and Claude describes it without following it.
 - **Folders.** Drag a card onto a folder, or press Move on the card and pick one. Move works from the keyboard and on a phone, where a finger drag scrolls.
 - **An MCP server.** Claude Code, Cursor, and other MCP clients can search, read, and save snippets in your library.
+- **A command palette.** ⌘K (Ctrl+K on Windows and Linux) opens a box that jumps to any snippet, folder, or theme, or runs an AI search with what you typed. `/` jumps to search, `N` makes a snippet, and `?` lists the keys.
 - **Four themes.** A dark default, a light one, an 8-bit one, and a synthwave one, picked from the Theme menu and remembered between visits.
 - **Highlighted code** on every card and in the preview, by Shiki.
 - **A demo** in one click, with a small library and a short list of things to try.

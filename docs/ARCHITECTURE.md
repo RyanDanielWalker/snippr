@@ -59,7 +59,7 @@ flowchart LR
 1. The browser requests `/dashboard`.
 2. `src/app/dashboard/page.tsx` is a **Server Component**: it runs only on the server. It calls `getServerSession(authOptions)`, which reads the session cookie and looks the session up in Postgres. No session means a redirect to `/login`.
 3. It empties the user's trash (see "Recently deleted" under the data model), then loads their snippets and folders (with snippet counts) in parallel with `Promise.all`, then highlights the start of each snippet's code with Shiki for its card ([0022](./adr/0022-highlight-cards-on-the-server.md)).
-4. It passes that data as props to `DashboardClient`, a **Client Component** that runs in the browser and owns all the interactive state: search text, AI mode, selected folder, sidebar collapse, the phone folder drawer, the new-snippet modal, and drag state. Each `SnippetCard` owns its own preview and edit modals.
+4. It passes that data as props to `DashboardClient`, a **Client Component** that runs in the browser and owns all the interactive state: search text, AI mode, selected folder, sidebar collapse, the phone folder drawer, the new-snippet modal, the command palette, which card's preview is open, and drag state. Each `SnippetCard` draws its own preview and edit modals and owns the edit form's state. Whether its preview is open comes from the dashboard, so the command palette can open it too ([0086](./adr/0086-a-command-palette-and-four-shortcuts-built-on-our-own-hooks.md)).
 5. `DashboardClient` is rendered to HTML on the server too, so the snippets arrive with the page, and then **hydrates** in the browser: React attaches its event handlers to that HTML instead of drawing it again. That only works if both renders produce the same markup, which is why `DndContext` has a fixed `id` ([0007](./adr/0007-dnd-kit-for-drag-and-drop.md)). So a remembered choice the first frame depends on lives in a cookie the server can read, not in `localStorage`: the theme ([0029](./adr/0029-remember-the-theme-in-a-cookie-and-highlight-code-in-both.md)), the collapsed sidebar (`src/lib/sidebar.ts`, read by the dashboard page), and a demo guest's checklist ([0049](./adr/0049-a-things-to-try-checklist-for-demo-guests-kept-in-a-cookie.md)). A snippet's created date has the opposite problem: it depends on the reader's time zone, which the server can't know. So `CreatedDate` renders it in UTC on the server and during hydration, and `useTimeZone` (built on `useSyncExternalStore`) renders it again in the browser's zone straight after. The markup matches, and a snippet saved at 9pm in New York still says the 15th, not the 16th. An access token's date on the Connect page works the same way, through the same `CreatedDate`: the page sends the exact moment as an ISO string, like `2026-11-28T02:35:00.000Z`, and the browser picks the day. Until 1.6.1 the page formatted it in UTC on the server, so a token made at 9:35pm in California said the next day ([0084](./adr/0084-close-1-6-scope-1-6-1-to-rough-edges-then-1-7-to-a-command-palette.md)). `e2e/connect.spec.ts` checks one moment from both sides of the date line, in Kiribati (UTC+14) and American Samoa (UTC-11).
 
 Filtering by folder and keyword search both happen **in the browser** over the snippets already loaded, and keyword search stays inside the open folder. The page loads archived snippets too, and `DashboardClient` keeps them out of every view except Archive, which sits in the sidebar's Library group under All snippets and Unorganized ([0056](./adr/0056-archive-snippets-with-an-archivedat-column.md), [0058](./adr/0058-group-the-archive-with-the-library-and-give-sidebar-rows-icons.md)). Deleted snippets work the same way, under a Recently deleted row below Archive ([0067](./adr/0067-recently-deleted-a-30-day-trash-emptied-when-the-library-loads.md)). Like Archive, that row shows only while it holds something. Before it reads anything, the page empties the trash: it purges this user's snippets deleted over 30 days ago (see "Recently deleted" under the data model). Only AI search makes a network call, and it always searches the whole library: you reach for it when you don't remember where something is, and the MCP server's search works the same way. While its results are up the heading reads "Whole library" instead of the folder's name, and picking a folder clears them. Its results are kept as ids and looked up in the loaded snippets, so they follow edits, moves, and deletes like the rest of the grid.
@@ -385,7 +385,7 @@ Two formatters do the work. Prettier handles TypeScript, JavaScript, JSON, CSS, 
 
 *Focus* is the element the keyboard is talking to: Enter presses it, and Tab moves on from it. When the focused element can't be focused any more, or leaves the page, the browser doesn't pick a neighbor. Focus falls back to the page itself, and the next Tab starts again from the top. Three pieces stop that from happening ([0082](./adr/0082-keep-keyboard-focus-when-a-button-is-busy-or-its-item-leaves.md)).
 
-**Dialogs.** The preview, the snippet form, and the phone folder drawer move focus in when they open and back to whatever opened them when they close, and make the page behind them inert while they're open (`useDialogFocus`, described under the drawer above).
+**Dialogs.** The preview, the snippet form, the phone folder drawer, the command palette, and the shortcut list move focus in when they open and back to whatever opened them when they close, and make the page behind them inert while they're open (`useDialogFocus`, described under the drawer above).
 
 **Busy buttons are `aria-disabled`, not `disabled`.** Chrome moves focus off a button the moment it becomes `disabled`, so a button that's disabled while it saves would drop a keyboard user at the top of the page. `aria-disabled="true"` tells a screen reader the button is unavailable but leaves it focusable, and clickable too. So every such button spreads `unavailableButton(busy)` from `src/lib/unavailable-button.ts` and keeps its own `onClick` ([0083](./adr/0083-one-helper-for-unavailable-buttons-a-lint-rule-and-a-safari-check.md)):
 
@@ -419,6 +419,29 @@ So deleting the third card from its preview puts focus on the title of the card 
 The hook runs in `useEffect` on purpose. A card's preview closes in the same render the card leaves, and it makes the page usable again in its own effect cleanup. React runs those cleanups before any effect, and an inert element can't take focus.
 
 The Connect page's Make a token and Done swap one panel for another rather than removing a list item, so they focus the replacement directly as it mounts: the new token's Copy, then the name field. The demo checklist's open and close buttons do the same (`focusIfToggled` in `DashboardClient`).
+
+## Command palette and keyboard shortcuts
+
+On the dashboard, ⌘K (Ctrl+K off Apple devices) opens the **command palette**: a search box for Snippr's own contents and actions, like the one in VS Code or Slack. You type a few letters, it lists what matches, and Enter goes there. The "Jump to ⌘K" button in the header opens it too, from 640px wide ([0086](./adr/0086-a-command-palette-and-four-shortcuts-built-on-our-own-hooks.md)). It's hand-built, with no library. Its pieces:
+
+- `paletteCommands` (`src/lib/command-palette.ts`) turns the library into rows, each with a group, a label, faint hint text, extra words to match, and a target saying what it does. Snippets come from the library and the archive (not Recently deleted), folders follow the sidebar's rows, and actions are New snippet, Search snippets, a row per theme, Keyboard shortcuts, Connect (members only), and Sign out.
+- `filterCommands` keeps the rows that match what's typed and ranks them inside each group: the label starting with it, then a word in it starting with it, then the label having it anywhere, then an extra word (a snippet's language or tags) starting with it. Groups never change order. Once anything is typed, the last row is `Ask AI: "..."`, which runs an AI search with those words.
+- `CommandPalette` (`src/components/CommandPalette.tsx`) draws it as a `useDialogFocus` dialog with an ARIA **combobox**: a text box that controls a list, where focus stays in the text box and the arrow keys move a highlight. The text box's `aria-activedescendant` names the highlighted row, which is how a screen reader knows to read it. So you can type "deb", press Down, and keep typing. It never runs anything itself: it closes and hands the row to `runCommand` in `DashboardClient`.
+
+`runCommand` opens a snippet by setting the dashboard's `previewId`. If the snippet's card isn't on screen, it first goes to the view the card is in (`viewForSnippet`: Archive, its folder, or Unorganized) and clears the search box, all in one render. Search snippets and Ask AI focus the search box through a counter in state and an effect, not a direct `.focus()`. The palette's `useDialogFocus` cleanup puts focus back where it was as the palette closes, and React runs that before the dashboard's effects, so the effect gets the last word.
+
+The **shortcuts** are `shortcutFor` in `src/lib/shortcuts.ts`, a function from a key press to what it means, and `useShortcuts` (`src/components/useShortcuts.ts`), which listens on the window and calls it:
+
+| Key | Does | When |
+| --- | --- | --- |
+| ⌘K on Apple devices, Ctrl+K elsewhere | Opens the palette, or closes it from inside | Always, even while typing |
+| `/` | Focuses the search box | Not while typing |
+| `N` | Opens the new snippet form, or a toast with the cap message when the library is full | Not while typing |
+| `?` | Opens the list of shortcuts (`ShortcutsDialog`) | Not while typing |
+
+None of them fire while a dialog is open; the listener checks for anything with `aria-modal="true"`. "Typing" means focus is in a text box, text area, list, or editable text, so "n" in a title is still an n. Only ⌘ counts on a Mac, where Ctrl+K in a text box deletes to the end of the line. Which one the page wants comes from the browser's user agent, through `useIsApple`. Like `useTimeZone`, it's `true` on the server and during hydration and the browser's answer straight after, so a Windows visitor's button says "⌘K" for one frame, then "Ctrl K".
+
+`e2e/palette.spec.ts` presses ⌘K or Ctrl+K by the same user-agent check, not Playwright's `ControlOrMeta`, which goes by the machine running the test. Playwright's "Desktop Chrome" says it's on Windows even on a Mac.
 
 ## MCP server
 
@@ -473,6 +496,7 @@ docs/releases/                  Release notes, one file per GitHub Release (v1.1
 e2e/
 ├── connect.spec.ts             A member makes and revokes tokens from the keyboard, and focus follows each swap and removal; a token's date follows the reader's time zone
 ├── demo.spec.ts                End-to-end test: demo, open a card from its title button and reach a folder's ⋯ from the keyboard, open and close its menu and delete a folder with the arrow keys, create, search, drag into a folder, move a card with Move from the keyboard and back with the mouse, drag back out through a hidden Unorganized, drag a card onto a hidden Archive row, the edit form's Save clear of a toast on two short laptop windows, Tab stays in dialogs, prompts wrap and code doesn't, the demo's used-up-AI message, every line of Things to try ticking, and the list staying closed
+├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open
 ├── phone.spec.ts               The dashboard at phone width: no sideways scroll, folder drawer as a dialog (focus in and back, the page inert, Escape in a rename leaves it open, a backdrop tap closes it), Things to try's Move wording, and its tick from Move, delete from card, preview, and form in one press each, undo one from the toast, the next dialog's buttons sitting above that toast, then restore one from Recently deleted, delete one forever, and empty the rest
 ├── readme-images.ts            Not a test: takes the README's screenshots and GIF (npm run readme-images)
 └── theme.spec.ts               The themes at phone width: 8-bit survives a reload, Light and Synthwave recolor code, nothing scrolls sideways
@@ -521,7 +545,10 @@ src/
 │   ├── FolderMenu.tsx          A folder's ⋯ button and its Rename and two-step Delete
 │   ├── MoveMenu.tsx            A card's Move button and its list of places, for moving without a drag
 │   ├── useDisclosureMenu.ts    A button that opens a list: focus, arrow keys, Escape, click outside, and clicks inside that don't move focus (Safari); for Move, Theme, and a folder's ⋯
-│   ├── SnippetCard.tsx         Draggable card with edit, move, delete, copy; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview
+│   ├── SnippetCard.tsx         Draggable card with edit, move, delete, copy; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview, whose open state the dashboard keeps
+│   ├── CommandPalette.tsx      The ⌘K palette: a combobox dialog whose arrow keys move a highlight while focus stays in the text box
+│   ├── ShortcutsDialog.tsx     The list of keyboard shortcuts, opened with ? or from the palette
+│   ├── useShortcuts.ts         Listens for the dashboard's shortcuts; useIsApple, which says ⌘ or Ctrl
 │   ├── SnippetCardView.tsx     Card markup only, an <article> named by its title, shared with the landing page; the title is a button where the card opens
 │   ├── CreatedDate.tsx         When a snippet or token was made, on the card, the preview, and the Connect page, in the reader's time zone
 │   ├── useTimeZone.ts          The browser's time zone, or UTC on the server and during hydration
@@ -531,14 +558,14 @@ src/
 │   ├── useDeleteSnippet.ts     Delete shared by the card, preview, and edit form: one press to Recently deleted with Undo in the toast, or two-step forever from there
 │   ├── useRestoreSnippet.ts    Restore from Recently deleted, shared by the card and preview
 │   ├── EmptyTrashButton.tsx    Two-step Empty beside the Recently deleted heading
-│   ├── useDialogFocus.ts       Focus into the preview, the form, and the phone folder drawer, the page behind inert while open, focus back on close
+│   ├── useDialogFocus.ts       Focus into the preview, the form, the phone folder drawer, the palette, and the shortcut list, the page behind inert while open, focus back on close
 │   ├── useKeepFocus.ts         Keeps focus in a list when what had it leaves: the cards, the sidebar's folders, the Connect page's tokens
 │   ├── Toaster.tsx             ToastProvider and useToast(), dashboard and Connect page; a toast's button, and its timer pausing on hover or focus
 │   ├── DemoButton.tsx          "Try the demo" form on the landing page
 │   ├── SnippetFormModal.tsx    New and edit form, labelled fields, unsaved-change guard (click outside, Escape), delete when editing, buttons in a sticky bar, Format and Undo format
-│   ├── accessible-names.test.ts  Fields and buttons on the snippet forms, preview, and dashboard have names, except the folder name inputs, which only appear after a click; no control on the dashboard is inside another, and a card is an article opened by its title
+│   ├── accessible-names.test.ts  Fields and buttons on the snippet forms, preview, dashboard, palette, and shortcut list have names, except the folder name inputs, which only appear after a click; no control on the dashboard is inside another, and a card is an article opened by its title
 │   ├── LogoMark.tsx            The logo, colors passed in, and the Wordmark for page headers
-│   ├── ThemePicker.tsx         ThemeProvider and the Theme menu with a swatch per theme: cookie and data-theme, in the browser
+│   ├── ThemePicker.tsx         ThemeProvider, useTheme (also used by the palette), and the Theme menu with a swatch per theme: cookie and data-theme, in the browser
 │   ├── ThingsToTry.tsx         The demo's checklist, TryProvider, and markTried(), which ticks a line in the cookie
 │   └── LoginButton.tsx         OAuth buttons
 ├── lib/
@@ -557,6 +584,7 @@ src/
 │   ├── create-lock.ts          withUserLock: the per-user advisory lock every capped create runs under (docs/adr/0025)
 │   ├── contrast.ts             WCAG contrast ratio between two colors (tested)
 │   ├── clipboard.ts            copyText: whether a copy actually landed (tested)
+│   ├── command-palette.ts      The palette's rows, how a query ranks them, Ask AI, and the view a snippet lives in (tested)
 │   ├── demo.ts                 Starting a demo: seed, IP limit, cookie name (tested)
 │   ├── demo-store.ts           Database side of starting a demo, and its cleanup (cleanup tested against Postgres)
 │   ├── dialog-focus.ts         focusDialog: focus in and back to an opener still on the page; inertOutside, which spares live regions and a `data-backdrop` (tested)
@@ -597,6 +625,7 @@ src/
 │   ├── shiki-synthwave.ts      Which bundled Shiki theme synthwave uses, and its code background (tested: AA as Shiki loads it)
 │   ├── theme.ts                The theme list, their names, and the cookie (tested)
 │   ├── sidebar.ts              The collapsed sidebar's cookie, read by the dashboard page (tested)
+│   ├── shortcuts.ts            Which key press is which shortcut, when typing or a dialog blocks it, and ⌘ or Ctrl (tested)
 │   ├── things-to-try.ts        The demo checklist's items and its cookie: read, tick, close, write (tested)
 │   ├── theme-tokens.ts         The default theme's colors for the generated images (tested: match globals.css, WCAG AA in every theme, no palette classes)
 │   ├── token-store.ts          Database side of api-tokens.ts (tested against Postgres)
