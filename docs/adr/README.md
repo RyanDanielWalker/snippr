@@ -121,5 +121,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0087](./0087-close-1-7-and-scope-1-7-1-to-the-december-audits-findings.md) | Close 1.7 and scope 1.7.1 to the December audit's findings | Accepted |
 | [0088](./0088-when-a-toast-leaves-focus-goes-to-the-next-toast-or-back.md) | When a toast leaves, focus goes to the next toast, or back where it was | Accepted |
 | [0089](./0089-one-press-twice-to-confirm-hook-with-no-timer-on-a-folders-delete.md) | One press-twice-to-confirm hook, with no timer on a folder's Delete | Accepted |
+| [0090](./0090-close-1-7-1-and-scope-1-7-2-to-testing-what-isnt-tested.md) | Close 1.7.1 and scope 1.7.2 to testing what isn't tested | Accepted |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
