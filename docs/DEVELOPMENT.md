@@ -73,7 +73,7 @@ npm run test:e2e
 
 CI runs Chromium only. `npm run test:e2e:browsers` runs every test in WebKit, the engine behind Safari, and then in Firefox ([0083](./adr/0083-one-helper-for-unavailable-buttons-a-lint-rule-and-a-safari-check.md)). Install the two browsers once with `npx playwright install webkit firefox`. It runs one browser at a time, each against a freshly reset database, because both together would start 8 demos against the limit of 5. Two Safari habits shape the tests. Its Tab skips buttons unless a setting is on, so the tests press Option-Tab there (`tabKey`). And it doesn't focus a button you click, so focus checks after a click skip WebKit (`expectFocusedAfterClick`). A run is capped at 10 minutes, because headless WebKit once froze after a drag.
 
-It runs against `snippr_e2e`, a second database in the same Docker Postgres, and wipes it before every run. Your dev data isn't touched. Set `E2E_DATABASE_URL` to use another database; it has to be local and its name has to end in `_e2e`. It reads `NEXTAUTH_SECRET` from `.env`. AI search isn't covered yet, so no Claude calls and no API key needed.
+It runs against `snippr_e2e`, a second database in the same Docker Postgres, and wipes it before every run. Your dev data isn't touched. Set `E2E_DATABASE_URL` to use another database; it has to be local and its name has to end in `_e2e`. It reads `NEXTAUTH_SECRET` from `.env`. No test reaches Claude, so no API key is needed. The specs that use AI search answer its route themselves, or fill the demo's daily AI limit first so the server answers `429` (see "Known limitations" in `ARCHITECTURE.md`).
 
 On a failure, `npx playwright show-trace test-results/<test>/trace.zip` replays it step by step.
 
