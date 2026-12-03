@@ -171,8 +171,11 @@ export default function DashboardClient({
     if (!foldersOpen) return;
     function handleEsc(e: KeyboardEvent) {
       // A folder name being typed in the drawer takes Escape to cancel
-      // itself, and marks it handled so the drawer stays open.
-      if (e.key === "Escape" && !e.defaultPrevented) setFoldersOpen(false);
+      // itself, and marks it handled so the drawer stays open. An Escape an
+      // IME is using belongs to neither, and the name leaves it unmarked.
+      if (e.key === "Escape" && !e.defaultPrevented && !isImeKey(e)) {
+        setFoldersOpen(false);
+      }
     }
     // Past md the sidebar is back in the page. Close the drawer rather than
     // leave it floating over the desktop layout, say after rotating a tablet.

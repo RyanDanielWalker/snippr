@@ -161,4 +161,24 @@ test("Enter and Escape that an IME is using are left alone", async ({
   await rename.press("Enter");
   await expect(page.getByRole("button", { name: /^フロント/ })).toBeVisible();
   expect(folderPatches()).toBe(1);
+
+  // On a phone the folders are a drawer, which closes on Escape unless a
+  // folder name has marked it handled. An IME's Escape is left unmarked
+  // now, so the drawer has to ignore it too, or it closes mid-word.
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.getByRole("button", { name: "Folders", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Folders" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: "New folder" }).click();
+  const phoneName = drawer.getByRole("textbox", { name: "Folder name" });
+  await phoneName.fill("メモ");
+  for (const { init } of COMPOSING) {
+    await composingKey(phoneName, "Escape", init);
+  }
+  await expect(drawer).toBeVisible();
+  await expect(phoneName).toHaveValue("メモ");
+  // A plain Escape cancels the name and leaves the drawer open, as before.
+  await phoneName.press("Escape");
+  await expect(phoneName).toBeHidden();
+  await expect(drawer).toBeVisible();
 });
