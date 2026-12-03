@@ -1,13 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useConfirmPress } from "@/components/useConfirmPress";
 import { useToast } from "@/components/Toaster";
 import { callApi } from "@/lib/api-client";
 import { unavailableButton } from "@/lib/unavailable-button";
-
-/** How long the first press stays armed before Empty resets, like Delete forever. */
-const CONFIRM_MS = 3000;
 
 /**
  * Empties Recently deleted for good (docs/adr/0070). It can't be undone, so
@@ -20,26 +18,18 @@ export default function EmptyTrashButton() {
   const router = useRouter();
   const toast = useToast();
   const [emptying, startEmptying] = useTransition();
-  const [armed, setArmed] = useState(false);
+  const confirm = useConfirmPress();
   const [error, setError] = useState<string | null>(null);
-  const disarmTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => () => clearTimeout(disarmTimer.current), []);
 
   function press() {
     if (emptying) return;
-    if (!armed) {
-      setArmed(true);
-      disarmTimer.current = setTimeout(() => setArmed(false), CONFIRM_MS);
-      return;
-    }
-    clearTimeout(disarmTimer.current);
+    if (!confirm.press()) return;
     setError(null);
     startEmptying(async () => {
       // No body: the route empties the signed-in user's trash, nothing else.
       const result = await callApi("/api/trash", "DELETE", undefined);
       if (!result.ok) {
-        setArmed(false);
+        confirm.disarm();
         setError(result.error);
         return;
       }
@@ -47,7 +37,7 @@ export default function EmptyTrashButton() {
       // Second startTransition: see "The second startTransition" in
       // docs/ARCHITECTURE.md.
       startEmptying(() => {
-        setArmed(false);
+        confirm.disarm();
         toast("Recently deleted is empty.");
         router.refresh();
       });
@@ -66,10 +56,12 @@ export default function EmptyTrashButton() {
         onClick={press}
         {...unavailableButton(emptying)}
         className={`text-xs case-control transition ${
-          armed ? "text-danger-text" : "text-fg-subtle hover:text-danger-text"
+          confirm.armed
+            ? "text-danger-text"
+            : "text-fg-subtle hover:text-danger-text"
         }`}
       >
-        {emptying ? "Emptying..." : armed ? "Confirm empty" : "Empty"}
+        {emptying ? "Emptying..." : confirm.armed ? "Confirm empty" : "Empty"}
       </button>
     </div>
   );

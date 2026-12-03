@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-03 (after ADR 0088). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-03 (after ADR 0089). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -73,6 +73,8 @@ Dragging a card is the other way to change where a snippet lives. A **drop targe
 A drag needs a mouse. The other way to move a snippet is the card's Move button, which works from the keyboard, with a screen reader, and on a phone, where a finger drag scrolls the page ([0073](./adr/0073-move-a-snippet-from-a-move-menu-not-a-keyboard-drag.md)). Move (`src/components/MoveMenu.tsx`) is a *disclosure*: a button that shows and hides a list next to it, and says which with `aria-expanded`. The list holds Unorganized and then each folder, from `moveChoices` in `src/lib/card-drop.ts`, with the snippet's current place marked `aria-current` and a check mark. Opening it puts focus on the first place, Up and Down move between places, and Escape closes it and puts focus back on Move. That behavior lives in a hook, `useDisclosureMenu` (`src/components/useDisclosureMenu.ts`), which the theme picker and a folder's `⋯` menu use too. A *hook* is a function whose name starts with `use` that a component calls to get state and behavior. Here it hands back whether the list is open, refs for the button and the list, and the handlers for the keys, a click outside, and tabbing out. The component draws its own button and list. Each place's id is the drop id a drag onto that row would give. So a pick and a drop both go through `moveSnippet` in `DashboardClient`, which asks `dropAction` what to do and sends the same `PATCH`, with the same toast. For example, picking Shell in Debounce's list does exactly what dropping Debounce on the Shell row does. Move isn't on archived or deleted cards, which can't be dragged either, or when there are no folders.
 
 A folder's `⋯` in the sidebar opens the same kind of list, with Rename and Delete (`src/components/FolderMenu.tsx`). Opening it puts focus on Rename, Down moves to Delete, and Escape closes it, also in the phone drawer, where Escape would otherwise close the drawer. Delete takes two presses. The first arms it: the button turns into "Confirm delete", with a note above it saying what happens to the folder's snippets. The second deletes, and focus goes back to `⋯` until the folder leaves the list, then to the folder that took its place. Each press of `⋯` disarms Delete, so a menu closed after the first press opens with a plain Delete again. Until 1.6.1 this menu had its own code for closing, and none of the keys; moving it onto the hook gave it the same keyboard behavior as Move and Theme.
+
+Four buttons ask for two presses like this, because what they do can't be undone: a folder's Delete, Delete forever, Empty, and revoking a token. The first press *arms* the button, changing its label to something like "Confirm delete", and only the second acts. They share one hook, `useConfirmPress` (`src/components/useConfirmPress.ts`), with its rules in `confirmPress` (`src/lib/confirm-press.ts`, tested with fake timers) ([0089](./adr/0089-one-press-twice-to-confirm-hook-with-no-timer-on-a-folders-delete.md)). Delete forever, Empty, and Revoke go back to their first label after 3 seconds without a second press. For example, press Empty, wait, and it says Empty again, so a stray press later can't empty anything. A folder's Delete has no timer, because its armed state shows the note about the folder's snippets, which takes longer than 3 seconds to read. Pressing `⋯` disarms it instead. A confirming press leaves the button armed while the work runs, and a failure disarms it.
 
 A screen reader also hears what's happening during a mouse drag. dnd-kit's default lines read out the dragged item's id, and a card's id is its database id ("Picked up draggable item cm2…"). `dragAnnouncements` in `src/lib/card-drop.ts` replaces them with the snippet's title and the row's name: "Picked up Debounce.", "Over Shell.", "Dropped Debounce on Shell." Whether the move worked is left to the toast.
 
@@ -558,6 +560,7 @@ src/
 │   ├── FolderSidebar.tsx       The Library panel (a drawer on phones): All snippets, Unorganized, Archive, Recently deleted, then folders indented under them; collapses to an icon rail whose rows are still drop targets (tested: when Unorganized and Archive show, including mid-drag, the count's color under a drag, the rail's names and letters, and that only the open row is `aria-current`)
 │   ├── FolderMenu.tsx          A folder's ⋯ button and its Rename and two-step Delete
 │   ├── MoveMenu.tsx            A card's Move button and its list of places, for moving without a drag
+│   ├── useConfirmPress.ts      Press twice to confirm, for a folder's Delete, Delete forever, Empty, and Revoke (rules in lib/confirm-press.ts)
 │   ├── useDisclosureMenu.ts    A button that opens a list: focus, arrow keys, Escape, click outside, and clicks inside that don't move focus (Safari); for Move, Theme, and a folder's ⋯
 │   ├── SnippetCard.tsx         Draggable card with edit, move, copy, archive, and delete; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview, whose open state the dashboard keeps
 │   ├── CommandPalette.tsx      The ⌘K palette: a combobox dialog whose arrow keys move a highlight while focus stays in the text box
@@ -597,6 +600,7 @@ src/
 │   ├── card-drop.ts            What dropping a card on a folder, Unorganized, or Archive does; the Move menu's places; what a screen reader hears during a drag (tested)
 │   ├── card-keys.ts            What screen readers hear on a card's title button (tested)
 │   ├── create-lock.ts          withUserLock: the per-user advisory lock every capped create runs under (docs/adr/0025)
+│   ├── confirm-press.ts        Arm on the first press, act on the second, and disarm after 3 seconds or on request (tested)
 │   ├── contrast.ts             WCAG contrast ratio between two colors (tested)
 │   ├── clipboard.ts            copyText: whether a copy actually landed (tested)
 │   ├── command-palette.ts      The palette's rows, how a query ranks them, Ask AI, and the view a snippet lives in (tested)

@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useConfirmPress } from "@/components/useConfirmPress";
 import { useToast } from "@/components/Toaster";
 import { callApi } from "@/lib/api-client";
-
-/** How long the first press of Delete forever stays armed before it resets. */
-const CONFIRM_MS = 3000;
 
 /**
  * Delete for a snippet, shared by the card, the preview, and the edit form so
@@ -27,11 +25,9 @@ export function useDeleteSnippet(
   const router = useRouter();
   const toast = useToast();
   const [deleting, startDeleting] = useTransition();
-  const [armed, setArmed] = useState(false);
+  // Only Delete forever asks twice; a plain delete can be undone.
+  const confirm = useConfirmPress();
   const [error, setError] = useState<string | null>(null);
-  const disarmTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => () => clearTimeout(disarmTimer.current), []);
 
   // Runs from the toast, after the card that deleted it has gone, so it
   // can't show anything inline. Its result is a toast either way. It sends
@@ -54,12 +50,7 @@ export function useDeleteSnippet(
 
   function press() {
     if (!id || deleting) return;
-    if (forever && !armed) {
-      setArmed(true);
-      disarmTimer.current = setTimeout(() => setArmed(false), CONFIRM_MS);
-      return;
-    }
-    clearTimeout(disarmTimer.current);
+    if (forever && !confirm.press()) return;
     setError(null);
     startDeleting(async () => {
       const result = await callApi(
@@ -68,7 +59,7 @@ export function useDeleteSnippet(
         forever ? { id, forever: true } : { id },
       );
       if (!result.ok) {
-        setArmed(false);
+        confirm.disarm();
         setError(result.error);
         return;
       }
@@ -92,11 +83,11 @@ export function useDeleteSnippet(
 
   const label = deleting
     ? "Deleting..."
-    : armed
+    : confirm.armed
       ? "Confirm delete"
       : forever
         ? "Delete forever"
         : "Delete";
 
-  return { press, armed, deleting, error, label };
+  return { press, armed: confirm.armed, deleting, error, label };
 }

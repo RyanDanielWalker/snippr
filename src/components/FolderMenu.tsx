@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { unavailableButton } from "@/lib/unavailable-button";
+import { useConfirmPress } from "./useConfirmPress";
 import { useDisclosureMenu } from "./useDisclosureMenu";
 
 /**
@@ -47,13 +47,12 @@ export default function FolderMenu({
 }) {
   const { open, close, toggle, buttonRef, listRef, listId, wrapperProps } =
     useDisclosureMenu();
-  const [armed, setArmed] = useState(false);
+  // No timer: the armed Delete shows a note to read first, and each press
+  // of ⋯ disarms it (docs/adr/0089).
+  const confirm = useConfirmPress(null);
 
   function pressDelete() {
-    if (!armed) {
-      setArmed(true);
-      return;
-    }
+    if (!confirm.press()) return;
     // Focus goes back to ⋯ first. When the folder then leaves the list,
     // useKeepFocus in FolderSidebar moves it to the folder that takes its
     // place (docs/adr/0082).
@@ -67,7 +66,7 @@ export default function FolderMenu({
         ref={buttonRef}
         type="button"
         onClick={() => {
-          setArmed(false);
+          confirm.disarm();
           toggle();
         }}
         // Not disabled: a disabled button drops focus, and focus is here
@@ -98,7 +97,7 @@ export default function FolderMenu({
           >
             Rename
           </button>
-          {armed && deleteNote && (
+          {confirm.armed && deleteNote && (
             <p className="px-4 pt-2 text-xs text-fg-subtle max-w-48">
               {deleteNote}
             </p>
@@ -108,7 +107,7 @@ export default function FolderMenu({
             onClick={pressDelete}
             className="block w-full text-left px-4 py-2 text-sm text-danger-text hover:bg-surface-hover"
           >
-            {armed ? "Confirm delete" : "Delete"}
+            {confirm.armed ? "Confirm delete" : "Delete"}
           </button>
         </div>
       )}

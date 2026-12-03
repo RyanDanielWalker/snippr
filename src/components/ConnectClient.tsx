@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { useConfirmPress } from "@/components/useConfirmPress";
 import { useToast } from "@/components/Toaster";
 import CreatedDate from "@/components/CreatedDate";
 import { useCopy } from "@/components/useCopy";
@@ -13,9 +14,6 @@ import { callApi } from "@/lib/api-client";
 import { unavailableButton } from "@/lib/unavailable-button";
 import { TOKEN_NAME_MAX } from "@/lib/field-limits";
 import { clientSetups } from "@/lib/mcp-config";
-
-/** How long the first press stays armed before Revoke resets. */
-const CONFIRM_MS = 3000;
 
 type TokenRow = { id: string; name: string; createdAt: string };
 
@@ -270,26 +268,18 @@ function TokenList({ tokens }: { tokens: TokenRow[] }) {
 function TokenItem({ token }: { token: TokenRow }) {
   const router = useRouter();
   const toast = useToast();
-  const [armed, setArmed] = useState(false);
+  const confirm = useConfirmPress();
   const [error, setError] = useState<string | null>(null);
   const [revoking, startRevoking] = useTransition();
-  const disarmTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => () => clearTimeout(disarmTimer.current), []);
 
   function press() {
     if (revoking) return;
-    if (!armed) {
-      setArmed(true);
-      disarmTimer.current = setTimeout(() => setArmed(false), CONFIRM_MS);
-      return;
-    }
-    clearTimeout(disarmTimer.current);
+    if (!confirm.press()) return;
     setError(null);
     startRevoking(async () => {
       const result = await callApi("/api/tokens", "DELETE", { id: token.id });
       if (!result.ok) {
-        setArmed(false);
+        confirm.disarm();
         setError(result.error);
         return;
       }
@@ -303,7 +293,11 @@ function TokenItem({ token }: { token: TokenRow }) {
     });
   }
 
-  const label = revoking ? "Revoking..." : armed ? "Confirm revoke" : "Revoke";
+  const label = revoking
+    ? "Revoking..."
+    : confirm.armed
+      ? "Confirm revoke"
+      : "Revoke";
 
   return (
     <li
@@ -329,7 +323,7 @@ function TokenItem({ token }: { token: TokenRow }) {
         // The visible label plus which token, so a screen reader hears both.
         aria-label={`${label} ${token.name}`}
         className={`text-xs rounded-box px-3 py-1.5 transition ${
-          armed
+          confirm.armed
             ? "bg-danger hover:bg-danger-hover text-danger-fg"
             : "text-fg-muted hover:text-fg bg-surface-raised"
         }`}
