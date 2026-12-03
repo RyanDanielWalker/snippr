@@ -55,6 +55,7 @@ Read the ADRs the item links to, the code it touches, and any tests nearby. For 
 
 - Tick the roadmap item. Add anything you discovered along the way as a new item, worded so it makes sense later. It goes under the current phase if a visitor would hit it before the current milestone is done, otherwise under Parked; say which in the report.
 - Fix `docs/ARCHITECTURE.md` or `docs/DEVELOPMENT.md` if this change made them wrong. Ryan learns what was built by reading these later, so write them to be learned from: what each piece does, why it is that way, and what was weighed against it. Every new term gets a plain definition and a small example.
+- Keep the "Last reviewed" line at the top of `docs/ARCHITECTURE.md` true. If this item changed that doc or added an ADR, check that the doc describes every ADR newer than the one the line names. An ADR that only scopes a milestone or changes how work is done needs nothing there. Then set the line to today's date and the newest ADR in `docs/adr/README.md`. Without this step the line went stale between audits three times in a row.
 - ADRs are append-only. A new decision or a change to an old one gets a new ADR that links back. Never edit an accepted one. An ADR is as long as someone who wasn't there needs it to be: what forced the decision, each option with its real cost, what was picked, and what follows.
 - Anything you found and aren't fixing now goes on the roadmap, not into a mental note.
 

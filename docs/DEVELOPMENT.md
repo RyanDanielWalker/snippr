@@ -162,6 +162,7 @@ Ryan learns by building with Claude, reading these docs, and studying on his own
 - **Claude finishes the work.** No `TODO(ryan)` markers, exercises, or pieces held for him to write, unless he asks for that in words.
 - **New terms get a plain definition and a small example,** in docs, ADRs, and reports.
 - **Docs are written to be learned from.** They say what each piece does, why it is that way, and what was weighed against it. Thorough, not padded.
+- **`ARCHITECTURE.md` says how current it is.** Its first lines read like "Last reviewed: 2026-12-03 (after ADR 0087)": the day it was last checked, and the newest decision it covers. If the doc describes ADR 0090 but the line still says 0087, a reader can't tell whether the rest of the doc kept up. `/next` moves the line whenever an item changes the doc or adds an ADR (step 5 of `.claude/skills/next/SKILL.md`). That check covers the item's own change and the ADRs since the line's, not the whole doc. A full read against the code happens when an audit finds the doc has drifted, as on 2026-11-19 and 2026-12-03. `/audit` checks the line itself every time.
 - **Reports open with a "Needs you" block,** so nothing he has to do or decide gets buried. The format is in `.claude/skills/next/SKILL.md`, step 8.
 - **The repo carries the context, not the chat.** Sessions get cleared between tasks. A decision made in a conversation isn't finished until it's in an ADR or the roadmap.
 
