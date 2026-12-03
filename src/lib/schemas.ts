@@ -21,6 +21,7 @@ import {
   SNIPPET_LIMITS,
   TOKEN_NAME_MAX,
 } from "@/lib/field-limits";
+import { uniqueTags } from "@/lib/tags";
 
 const n = (value: number) => value.toLocaleString("en-US");
 
@@ -103,7 +104,10 @@ const snippetFields = {
       ),
       { error: "Tags have to be a list." },
     )
-    .max(SNIPPET_LIMITS.tags, {
+    // Repeats go before the count, so `react, react` saves one `react` and
+    // a repeat never counts toward the limit.
+    .transform(uniqueTags)
+    .refine((tags) => tags.length <= SNIPPET_LIMITS.tags, {
       error: `That's more than ${n(SNIPPET_LIMITS.tags)} tags.`,
     }),
   // null or missing means Unorganized. Ownership is checked in the handler.

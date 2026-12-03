@@ -275,6 +275,18 @@ describe("createSnippet", () => {
     );
   });
 
+  it("saves a repeated tag once, from the form or an MCP client alike", async () => {
+    const { store } = fakeStore();
+    await createSnippet(
+      store,
+      me,
+      request({ ...newSnippet, tags: ["react", "hooks", "react"] }),
+    );
+    expect(store.create).toHaveBeenCalledWith(
+      expect.objectContaining({ tags: ["react", "hooks"] }),
+    );
+  });
+
   it("puts it in a folder the user owns", async () => {
     const { store } = fakeStore();
     const res = await createSnippet(

@@ -13,6 +13,7 @@ import type { Snippet } from "@/lib/library-types";
 import { bodyWording } from "@/lib/snippet-form";
 import { TOAST_ROOM } from "@/lib/toasts";
 import { unavailableButton } from "@/lib/unavailable-button";
+import { uniqueTags } from "@/lib/tags";
 
 export default function SnippetModal({
   snippet,
@@ -95,7 +96,7 @@ export default function SnippetModal({
             </p>
             {snippet.tags.length > 0 && (
               <div className="flex flex-wrap gap-2 mt-3">
-                {snippet.tags.map((tag) => (
+                {uniqueTags(snippet.tags).map((tag) => (
                   <span
                     key={tag}
                     className="text-xs text-fg-subtle bg-surface-raised px-2 py-1 rounded-chip"

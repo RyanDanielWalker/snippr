@@ -5,6 +5,7 @@ import type {
 } from "react";
 import { lineWrapClass } from "@/lib/highlight";
 import CreatedDate from "@/components/CreatedDate";
+import { uniqueTags } from "@/lib/tags";
 
 export type SnippetCardData = {
   title: string;
@@ -116,7 +117,7 @@ export default function SnippetCardView({
 
       {snippet.tags.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {snippet.tags.map((tag) => (
+          {uniqueTags(snippet.tags).map((tag) => (
             <span
               key={tag}
               className="text-xs text-fg-subtle bg-surface-raised px-2 py-0.5 rounded-chip"

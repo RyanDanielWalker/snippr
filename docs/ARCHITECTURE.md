@@ -161,6 +161,8 @@ Lists are always filtered with `where: { userId }`, so one user can never see an
 
 Creating a snippet when the library is full returns `409`: 50 snippets for members, 10 for demo guests ([0013](./adr/0013-snippet-cap-of-50-for-members-and-10-for-guests.md)). Archived snippets count toward it ([0056](./adr/0056-archive-snippets-with-an-archivedat-column.md)). Deleted ones don't, so deleting makes room straight away ([0067](./adr/0067-recently-deleted-a-30-day-trash-emptied-when-the-library-loads.md)). Restoring one adds it back, so a restore is also `409` while the library is full, and takes the same lock as a create. The count and the insert run in one transaction behind a per-user advisory lock, so parallel creates (from an MCP client, say) can't slip past it ([0025](./adr/0025-serialize-snippet-creates-per-user-with-an-advisory-lock.md)). Folders work the same way, with the same numbers ([0014](./adr/0014-validate-request-bodies-with-zod.md)), and MCP tokens stop at 10. Both take the same kind of lock, each with its own key prefix (`src/lib/create-lock.ts`), so a user's folder creates never wait on their snippet ones. Field limits (200-character titles, 20,000 characters of code, and so on) are listed in 0014 and kept in `src/lib/field-limits.ts`, which the UI imports too.
 
+Tags lose their repeats in the same step. The schema runs `uniqueTags` (`src/lib/tags.ts`) on the list, so `react, hooks, react` typed in the form, or sent by an MCP client, saves `react, hooks`: each tag once, where it first appeared. Tags are trimmed first, so ` react` is a repeat too. A repeat means the same text exactly, so `React` and `react` are two tags. It runs before the 20-tag limit is counted, so a repeat never takes a place. The card and the preview run `uniqueTags` again before drawing, because each tag chip uses the tag as its React *key*. A key is how React tells the items of a list apart from one render to the next. For example, given `["react", "react"]`, React can't tell which chip is which, so the browser logs a warning and an edit can redraw the wrong chip. A snippet saved before the schema dropped repeats can still hold one, and drawing it once fixes that without a script to clean the rows up (2026-12-01 audit, finding 5).
+
 ### Errors
 
 Every error from Snippr's own handlers is `{ error: string }` with a status code: the status is for programs, the message is for people and is shown as is ([0017](./adr/0017-one-error-shape-shown-inline.md)). Each handler except NextAuth's is wrapped in `withErrors` (`src/lib/api-errors.ts`), so anything that throws is logged on the server and answered with `500`, or `502` when the Claude call failed, instead of Next's empty `500`. The exception to the shape is a malformed MCP request: the MCP SDK answers it in JSON-RPC's own error shape (`{ jsonrpc, error: { code, message }, id }`) before any tool runs.
@@ -564,6 +566,7 @@ src/
 │   ├── Toaster.tsx             ToastProvider and useToast(), dashboard and Connect page; a toast's button, and its timer pausing on hover or focus
 │   ├── DemoButton.tsx          "Try the demo" form on the landing page
 │   ├── SnippetFormModal.tsx    New and edit form, labelled fields, unsaved-change guard (click outside, Escape), delete when editing, buttons in a sticky bar, Format and Undo format
+│   ├── tags-render.test.ts     A snippet saved with a repeated tag shows it once on the card and the preview
 │   ├── accessible-names.test.ts  Fields and buttons on the snippet forms, preview, dashboard, palette, and shortcut list have names, except the folder name inputs, which only appear after a click; no control on the dashboard is inside another, and a card is an article opened by its title
 │   ├── LogoMark.tsx            The logo, colors passed in, and the Wordmark for page headers
 │   ├── ThemePicker.tsx         ThemeProvider, useTheme (also used by the palette), and the Theme menu with a swatch per theme: cookie and data-theme, in the browser
@@ -624,6 +627,7 @@ src/
 │   ├── shiki-8bit.ts           The 8-bit theme's syntax colors (tested: AA on the code background)
 │   ├── shiki-light.ts          The light theme's syntax colors (tested: AA on the code background)
 │   ├── shiki-synthwave.ts      Which bundled Shiki theme synthwave uses, and its code background (tested: AA as Shiki loads it)
+│   ├── tags.ts                 uniqueTags: a snippet's tags without repeats, for the schema and for drawing them (tested)
 │   ├── theme.ts                The theme list, their names, and the cookie (tested)
 │   ├── sidebar.ts              The collapsed sidebar's cookie, read by the dashboard page (tested)
 │   ├── shortcuts.ts            Which key press is which shortcut, when typing or a dialog blocks it, and ⌘ or Ctrl (tested)

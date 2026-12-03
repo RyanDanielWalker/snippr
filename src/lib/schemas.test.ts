@@ -72,8 +72,9 @@ describe("createSnippetSchema", () => {
       title: "t".repeat(SNIPPET_LIMITS.title),
       code: "c".repeat(SNIPPET_LIMITS.code),
       description: "d".repeat(SNIPPET_LIMITS.description),
-      tags: Array.from({ length: SNIPPET_LIMITS.tags }, () =>
-        "x".repeat(SNIPPET_LIMITS.tagLength),
+      // Each one different, since repeats are dropped before the count.
+      tags: Array.from({ length: SNIPPET_LIMITS.tags }, (_, i) =>
+        String(i).padEnd(SNIPPET_LIMITS.tagLength, "x"),
       ),
     };
     expect(errorFor(createSnippetSchema, atLimit)).toBeNull();
@@ -102,6 +103,34 @@ describe("createSnippetSchema", () => {
         tags: ["x".repeat(51)],
       }),
     ).toMatch(/50 characters/);
+  });
+
+  it("drops repeated tags, keeping the first of each", () => {
+    // Trimmed first, so " react" is a repeat of "react".
+    const parsed = createSnippetSchema.parse({
+      ...validSnippet,
+      tags: ["react", "hooks", " react", "react"],
+    });
+    expect(parsed.tags).toEqual(["react", "hooks"]);
+
+    const update = updateSnippetSchema.parse({
+      id: "s1",
+      tags: ["sql", "sql"],
+    });
+    expect(update.tags).toEqual(["sql"]);
+  });
+
+  it("doesn't count a repeat toward the tag limit", () => {
+    const twenty = Array.from(
+      { length: SNIPPET_LIMITS.tags },
+      (_, i) => `t${i}`,
+    );
+    expect(
+      errorFor(createSnippetSchema, {
+        ...validSnippet,
+        tags: [...twenty, "t0"],
+      }),
+    ).toBeNull();
   });
 
   it("only takes languages from the dropdown", () => {
