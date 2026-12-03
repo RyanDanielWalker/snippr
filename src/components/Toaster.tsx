@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useKeepFocus } from "@/components/useKeepFocus";
 import {
   addToast,
   dismissToast,
@@ -50,12 +51,43 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((current) => dismissToast(current, id));
   }, []);
 
+  // When a toast leaves with focus inside it, by its ✕, its Undo, or a newer
+  // toast pushing it out, focus goes to the next toast's ✕. With none left,
+  // it goes back to where it was before it went into the toasts, or the
+  // page's own fallback if that's gone (docs/adr/0088).
+  const outside = useRef<HTMLElement | null>(null);
+  const regionRef = useKeepFocus<HTMLDivElement>(
+    toasts.map((t) => String(t.id)),
+    () =>
+      [
+        outside.current,
+        document.querySelector<HTMLElement>('[data-focus-fallback="page"]'),
+      ].find(
+        (el): el is HTMLElement =>
+          el !== null && el.isConnected && !el.closest("[inert]"),
+      ) ?? null,
+  );
+  useEffect(() => {
+    function remember(e: FocusEvent) {
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        !regionRef.current?.contains(target)
+      ) {
+        outside.current = target;
+      }
+    }
+    document.addEventListener("focusin", remember);
+    return () => document.removeEventListener("focusin", remember);
+  }, [regionRef]);
+
   return (
     <ToastContext.Provider value={toast}>
       {children}
       {/* Always rendered: screen readers only announce changes inside a
           live region that was already on the page. */}
       <div
+        ref={regionRef}
         aria-live="polite"
         className="fixed z-[60] bottom-4 inset-x-4 sm:inset-x-auto sm:right-4 sm:w-96 flex flex-col gap-2 pointer-events-none"
       >
@@ -93,6 +125,7 @@ function ToastItem({
 
   return (
     <div
+      data-focus-item={toast.id}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -119,7 +152,10 @@ function ToastItem({
           {toast.action.label}
         </button>
       )}
+      {/* What gets focus when a neighboring toast leaves with focus in it:
+          ✕, not Undo, so a second Enter can't undo something by accident. */}
       <button
+        data-focus-primary
         onClick={() => onDismiss(toast.id)}
         className={`shrink-0 hover:text-fg ${isError ? "text-danger-text" : "text-fg-subtle"}`}
         aria-label="Dismiss"

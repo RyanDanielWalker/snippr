@@ -15,6 +15,10 @@ import { focusAfterRemoval } from "@/lib/focus-after-removal";
  * - `data-focus-fallback` (with `tabIndex={-1}`) on what gets focus when
  *   there are no items left: a heading, or the empty state.
  *
+ * A list whose fallback lives outside it passes `fallback` instead. The
+ * toasts do: with none left, focus goes back to where it was before it
+ * went into them (docs/adr/0088).
+ *
  * It remembers the last thing focused inside the region. After every render,
  * if that element has left the page and focus fell back to the page itself,
  * it moves focus to the item that took its place (`focusAfterRemoval`).
@@ -25,7 +29,10 @@ import { focusAfterRemoval } from "@/lib/focus-after-removal";
  * the page it made inert in its own effect cleanup. React runs those
  * cleanups before this effect, and an inert element can't take focus.
  */
-export function useKeepFocus<T extends HTMLElement>(ids: readonly string[]) {
+export function useKeepFocus<T extends HTMLElement>(
+  ids: readonly string[],
+  fallback?: () => HTMLElement | null,
+) {
   const ref = useRef<T>(null);
   const last = useRef<{ element: Element; item: string | null } | null>(null);
   const before = useRef<readonly string[]>(ids);
@@ -70,7 +77,9 @@ export function useKeepFocus<T extends HTMLElement>(ids: readonly string[]) {
           )
         : null;
     (
-      item ?? region.querySelector<HTMLElement>("[data-focus-fallback]")
+      item ??
+      region.querySelector<HTMLElement>("[data-focus-fallback]") ??
+      fallback?.()
     )?.focus();
   });
 

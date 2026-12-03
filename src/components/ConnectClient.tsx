@@ -248,7 +248,7 @@ function TokenList({ tokens }: { tokens: TokenRow[] }) {
   const listRef = useKeepFocus<HTMLElement>(tokens.map((t) => t.id));
   return (
     <section ref={listRef} className="space-y-3">
-      <h2 tabIndex={-1} data-focus-fallback className="font-semibold">
+      <h2 tabIndex={-1} data-focus-fallback="page" className="font-semibold">
         Your tokens
       </h2>
       {tokens.length === 0 ? (

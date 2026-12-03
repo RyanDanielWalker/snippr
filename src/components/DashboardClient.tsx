@@ -700,7 +700,8 @@ export default function DashboardClient({
                 <div className="flex items-baseline justify-between gap-4 mb-4">
                   <h2
                     tabIndex={-1}
-                    data-focus-fallback
+                    // "page": the toasts' fallback too (Toaster.tsx).
+                    data-focus-fallback="page"
                     className="text-lg font-medium text-fg-muted"
                   >
                     {heading}
@@ -787,7 +788,7 @@ export default function DashboardClient({
                   <p
                     role={empty.tone === "error" ? "alert" : undefined}
                     tabIndex={-1}
-                    data-focus-fallback
+                    data-focus-fallback="page"
                     className={`text-lg ${empty.tone === "error" ? "text-danger-text" : ""}`}
                   >
                     {empty.title}
