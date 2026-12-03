@@ -12,6 +12,7 @@ import FolderMenu from "@/components/FolderMenu";
 import { useToast } from "@/components/Toaster";
 import { useKeepFocus } from "@/components/useKeepFocus";
 import type { Folder } from "@/lib/library-types";
+import { isImeKey } from "@/lib/ime";
 
 // Outline icons, drawn inline so the sidebar needs no icon library. Each is
 // the path data for a 24-unit box, rendered at 16px.
@@ -599,6 +600,8 @@ export default function FolderSidebar({
                   onChange={(e) => setEditingName(e.target.value)}
                   onBlur={() => handleRename(folder, "blur")}
                   onKeyDown={(e) => {
+                    // Enter and Escape that an IME is using aren't ours.
+                    if (isImeKey(e.nativeEvent)) return;
                     if (e.key === "Enter") handleRename(folder, "enter");
                     if (e.key === "Escape") {
                       // Handled here, so the phone drawer doesn't close too.
@@ -662,6 +665,8 @@ export default function FolderSidebar({
               onChange={(e) => setNewName(e.target.value)}
               onBlur={() => handleCreate("blur")}
               onKeyDown={(e) => {
+                // Enter and Escape that an IME is using aren't ours.
+                if (isImeKey(e.nativeEvent)) return;
                 if (e.key === "Enter") handleCreate("enter");
                 if (e.key === "Escape") {
                   // Handled here, so the phone drawer doesn't close too.

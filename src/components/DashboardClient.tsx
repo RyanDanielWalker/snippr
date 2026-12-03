@@ -55,6 +55,7 @@ import {
 } from "@/lib/command-palette";
 import { paletteKeyLabel, type Shortcut } from "@/lib/shortcuts";
 import type { Snippet, Folder } from "@/lib/library-types";
+import { isImeKey } from "@/lib/ime";
 
 type Props = {
   snippets: Snippet[];
@@ -256,6 +257,8 @@ export default function DashboardClient({
   }
 
   function handleSearchKeyDown(e: React.KeyboardEvent) {
+    // An Enter that confirms characters typed with an IME isn't a search.
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === "Enter" && aiMode) handleAiSearch();
   }
 

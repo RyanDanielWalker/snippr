@@ -74,6 +74,7 @@ describe("shortcutFor", () => {
   it("ignores held keys, half-typed characters, and handled presses", () => {
     expect(shortcutFor(press("n", { repeat: true }), mac)).toBeNull();
     expect(shortcutFor(press("n", { isComposing: true }), mac)).toBeNull();
+    expect(shortcutFor(press("n", { keyCode: 229 }), mac)).toBeNull();
     expect(shortcutFor(press("/", { defaultPrevented: true }), mac)).toBeNull();
   });
 

@@ -18,6 +18,7 @@ import { useMarkTried } from "@/components/ThingsToTry";
 import { TOAST_ROOM_EDGE } from "@/lib/toasts";
 import { unavailableButton } from "@/lib/unavailable-button";
 import { formatCode, showsFormat, unavailableReason } from "@/lib/format-code";
+import { isImeKey } from "@/lib/ime";
 
 /**
  * The form for a new snippet and for editing one. Pass `snippet` to edit it;
@@ -75,7 +76,7 @@ export default function SnippetFormModal({
   useEffect(() => {
     function handleEsc(e: KeyboardEvent) {
       // Escape also cancels an IME composition; that one isn't for us.
-      if (e.key === "Escape" && !e.isComposing && !dirty) onClose();
+      if (e.key === "Escape" && !isImeKey(e) && !dirty) onClose();
     }
     window.addEventListener("keydown", handleEsc);
     return () => window.removeEventListener("keydown", handleEsc);

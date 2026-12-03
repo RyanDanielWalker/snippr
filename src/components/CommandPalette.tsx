@@ -11,6 +11,7 @@ import {
 import { SEARCH_QUERY_MAX } from "@/lib/field-limits";
 import { shortcutFor } from "@/lib/shortcuts";
 import { unavailableButton } from "@/lib/unavailable-button";
+import { isImeKey } from "@/lib/ime";
 
 /**
  * The command palette (docs/adr/0086): a dialog near the top of the screen
@@ -71,7 +72,7 @@ export default function CommandPalette({
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     // Enter also confirms a character being built with an input method,
     // like Japanese kana turning into kanji. That Enter isn't for us.
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       // The arrows would move the caret to the start or end of the text.
       e.preventDefault();

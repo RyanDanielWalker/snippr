@@ -13,6 +13,8 @@
  * form, the palette itself), since the dialog owns the keyboard then.
  */
 
+import { isImeKey } from "@/lib/ime";
+
 export type Shortcut = "palette" | "search" | "new" | "shortcuts";
 
 /** The parts of a KeyboardEvent this needs, so tests can pass plain objects. */
@@ -24,6 +26,7 @@ export type KeyPress = {
   shiftKey: boolean;
   repeat?: boolean;
   isComposing?: boolean;
+  keyCode?: number;
   defaultPrevented?: boolean;
 };
 
@@ -47,7 +50,7 @@ export function shortcutFor(
   press: KeyPress,
   context: ShortcutContext,
 ): Shortcut | null {
-  if (press.defaultPrevented || press.isComposing || context.dialogOpen) {
+  if (press.defaultPrevented || isImeKey(press) || context.dialogOpen) {
     return null;
   }
   const command = context.apple ? press.metaKey : press.ctrlKey;
