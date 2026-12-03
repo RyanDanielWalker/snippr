@@ -56,6 +56,7 @@ import {
 import { paletteKeyLabel, type Shortcut } from "@/lib/shortcuts";
 import type { Snippet, Folder } from "@/lib/library-types";
 import { isImeKey } from "@/lib/ime";
+import { openRowIsGone } from "@/lib/open-view";
 
 type Props = {
   snippets: Snippet[];
@@ -211,12 +212,17 @@ export default function DashboardClient({
     document.cookie = sidebarCookie(newState);
   }
 
-  // Its row is gone at zero, so the view can't stay on it. Changing the state
-  // rather than deriving it, so a later unfiled snippet doesn't jump back here.
+  // The open view's row has left the sidebar: a row emptied to zero, or a
+  // folder deleted. The view can't stay on it. Changing the state rather than
+  // deriving it, so a later unfiled snippet doesn't jump back here. Only the
+  // view changes: the phone drawer and any AI results stay as they are.
   if (
-    (selectedFolderId === "unorganized" && unorganizedCount === 0) ||
-    (selectedFolderId === "archive" && archived.length === 0) ||
-    (selectedFolderId === "trash" && deleted.length === 0)
+    openRowIsGone(selectedFolderId, {
+      unorganizedCount,
+      archivedCount: archived.length,
+      deletedCount: deleted.length,
+      folderIds: folders.map((f) => f.id),
+    })
   ) {
     setSelectedFolderId(null);
   }

@@ -347,12 +347,14 @@ export default function FolderSidebar({
         folders.find((f) => f.id === id)?._count.snippets ?? 0,
         archivedByFolder[id] ?? 0,
       );
-      // The toast and the folder leaving land in the same render.
+      // The toast and the folder leaving land in the same render. If it was
+      // the open folder, the dashboard moves the view to All snippets when
+      // the refreshed list arrives without it (openRowIsGone), and leaves
+      // the phone drawer open, as for any other folder.
       // Second startTransition: see "The second startTransition" in
       // docs/ARCHITECTURE.md.
       startDeleting(() => {
         setDeletingId(null);
-        if (selectedFolderId === id) onSelectFolder(null);
         toast(message);
         router.refresh();
       });

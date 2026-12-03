@@ -137,6 +137,49 @@ test("the dashboard fits a phone, with its folders in a drawer", async ({
     card("Retry with backoff").getByText("Frontend", { exact: true }),
   ).toBeVisible();
   await expect(moveLine).toContainText("Done:");
+
+  // Deleting the folder that's open, from the drawer, leaves the drawer open
+  // like deleting any other folder does, and the view falls back to All
+  // snippets. AI results stay up, since they cover the whole library anyway
+  // (2026-12-01 audit, finding 6). The search route is answered here, so no
+  // request reaches Claude.
+  await page.route("**/api/snippets/search", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await foldersButton.click();
+  await drawer.getByRole("button", { name: "New folder" }).click();
+  const newFolder = drawer.getByRole("textbox", { name: "Folder name" });
+  await newFolder.fill("Scratch");
+  await newFolder.press("Enter");
+  await drawer.getByRole("button", { name: /^Scratch/ }).click();
+  await expect(drawer).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: "Scratch", level: 2 }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "✦ AI search" }).click();
+  const aiSearch = page.getByRole("textbox", {
+    name: "Describe the snippet you're looking for",
+  });
+  await aiSearch.fill("anything");
+  await aiSearch.press("Enter");
+  // The drawer makes the page behind it inert, which hides it from role
+  // queries, so this finds the heading by its text.
+  const wholeLibrary = page.locator("h2", { hasText: "Whole library" });
+  await expect(wholeLibrary).toBeVisible();
+
+  await foldersButton.click();
+  await drawer
+    .getByRole("button", { name: "Rename or delete Scratch" })
+    .click();
+  await drawer.getByRole("button", { name: "Delete", exact: true }).click();
+  await drawer.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(drawer.getByRole("button", { name: /^Scratch/ })).toBeHidden();
+  await expect(drawer).toBeVisible();
+  await expect(
+    drawer.getByRole("button", { name: /^All snippets/ }),
+  ).toHaveAttribute("aria-current", "true");
+  await expect(wholeLibrary).toBeVisible();
+  await expect(aiSearch).toHaveValue("anything");
 });
 
 // Delete is on the card, in the preview, and in the edit form, and takes one
