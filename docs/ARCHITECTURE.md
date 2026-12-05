@@ -353,7 +353,7 @@ On a touch screen the first line says to move a snippet with the card's Move but
 
 Both features call Claude synchronously from a Route Handler. The API key never reaches the browser.
 
-All Claude calls go through `src/lib/ai.ts` ([0023](./adr/0023-one-ai-module-on-claude-haiku.md)): one client, Claude Haiku 5.5 for both features, thinking off, a 15-second timeout and one retry. A timeout or any error from the Anthropic API is a `502`. A missing `ANTHROPIC_API_KEY` is a `500`, since that's Snippr's setup and not Claude failing. The features take its `askClaude` function as an argument, so their tests use a fake Claude.
+All Claude calls go through `src/lib/ai.ts` ([0023](./adr/0023-one-ai-module-on-claude-haiku.md)): one client, Claude Haiku 5.5 for both features, thinking off, a 15-second timeout and one retry. A timeout or any error from the Anthropic API is a `502`. A missing `ANTHROPIC_API_KEY` is a `500`, since that's Snippr's setup and not Claude failing. The features take its `askClaude` function as an argument, so their tests use a fake Claude. The end-to-end tests run a production build, so they can't hand it a fake that way. Instead the build talks to a fake Anthropic API, `scripts/fake-claude.mjs`, through the real `ai.ts` and the real SDK ([0090](./adr/0090-close-1-7-1-and-scope-1-7-2-to-testing-what-isnt-tested.md)). How that works is in "End-to-end tests" in `docs/DEVELOPMENT.md`.
 
 - **AI search** (`POST /api/snippets/search`): sends the query and a numbered list of every snippet's title, language, tags, and description. Archived and deleted snippets aren't read: the route passes `snippetStore.listActive`, which filters them out in the query ([0056](./adr/0056-archive-snippets-with-an-archivedat-column.md), [0067](./adr/0067-recently-deleted-a-30-day-trash-emptied-when-the-library-loads.md)). Claude replies with a JSON array of the matching numbers, and the handler maps those back to snippets. A reply that isn't one is logged and shown as no matches. The dashboard runs one search at a time and ignores a reply that arrives after a newer search or after AI mode is switched off (`src/lib/latest-only.ts`).
 - **AI descriptions** (`POST /api/snippets/describe`): sends the code and language and asks for one sentence under 15 words. A snippet whose language is `prompt` gets its own wording. A saved prompt is written to be obeyed, so the rules go in the system prompt (a separate field Claude gives more weight than the text it's sent with), and the prompt goes between `<saved_prompt>` tags it can't close itself. A reply that isn't one finished line of at most 30 words is turned down with a `502`, and the form says so instead of filling in the description ([0044](./adr/0044-add-a-prompt-language-that-wraps-and-is-described-as-a-prompt.md), [0045](./adr/0045-put-the-saved-prompt-rules-in-the-system-prompt-and-check-the-reply.md)). The rules ask for the prompt's goal, not its steps, because a prompt with a list of steps used to get a step-by-step summary too long to pass ([0055](./adr/0055-ask-for-a-saved-prompts-goal-not-its-steps.md)).
@@ -517,9 +517,9 @@ e2e/
 ├── theme.spec.ts               The themes at phone width: 8-bit survives a reload, Light and Synthwave recolor code, nothing scrolls sideways, and a member's header fits in every theme
 └── toast-focus.spec.ts         A member dismisses toasts from the keyboard: focus goes to the next toast's ✕, then back where it was, also after Undo
 eslint.config.mjs               Next's lint rules, plus the one that makes busy buttons use unavailableButton (ADR 0083)
-playwright.config.ts            Runs the e2e tests against a production build on port 3100
+playwright.config.ts            Runs the e2e tests against a production build on port 3100, with a fake Claude on 3101
 playwright.browsers.config.ts   The same tests in WebKit and Firefox, by hand (npm run test:e2e:browsers)
-playwright.images.config.ts     The same build and database, for readme-images.ts only
+playwright.images.config.ts     The same build and database, for readme-images.ts only, with the real Claude
 prisma/
 ├── migrations/                 SQL migrations, starting from the 0_init baseline
 └── schema.prisma               Data model (source of truth)
@@ -530,6 +530,7 @@ scripts/
 ├── migrate-gate.mjs            Which builds migrate: only Vercel production (tested)
 ├── e2e-db.mjs                  Wipes and migrates the end-to-end database
 ├── e2e-guard.mjs               Keeps that to a local database named *_e2e (tested)
+├── fake-claude.mjs             A fake Anthropic API the e2e build talks to, with answers a test can predict (tested)
 ├── test-db-guard.mjs           The rule for any database a test run wipes (tested)
 ├── test-db-reset.mjs           Wipes and migrates the store tests' database
 └── test-db-worker-check.mjs    Re-checks it inside each test worker
@@ -687,6 +688,6 @@ Code audits are in `docs/audits/`: five in October 2026, one on 2026-11-18 befor
 - **The browser side** is driven by `e2e/palette.spec.ts`. It picks Ask AI in the palette and checks the search box, the "Whole library" heading, and the card that comes back. The test answers `/api/snippets/search` itself with Playwright's `page.route`, so the request never reaches the server. *Route interception* means the test stands in for the server: for example, it replies `[{ id: debounceId }]` to any search, and the page draws Debounce's card as if Claude had picked it.
 - **The real route** is reached by `e2e/demo.spec.ts`, but only as far as the limits. It fills the guests' daily ceiling in the database first, so the server answers `429` before it reads the library or calls Claude.
 
-So no automated test runs the real route past the limits on a running server: the route file, the real query that reads the library, the call through `src/lib/ai.ts`, and the reply on its way back to the page. A fake Claude on the server would close that gap without spending anything per run. The production build the tests run has no way to swap one in yet, and adding one is the first candidate under "End-to-end tests beyond the main flow" in the [roadmap](./ROADMAP.md#parked). `npm run readme-images` does cover it, against the real Claude, to take the README's screenshot, but it runs by hand and not in CI.
+So no automated test runs the real route past the limits on a running server: the route file, the real query that reads the library, the call through `src/lib/ai.ts`, and the reply on its way back to the page. A fake Claude on the server closes that gap without spending anything per run. The production build the tests run now talks to one, `scripts/fake-claude.mjs` ([0090](./adr/0090-close-1-7-1-and-scope-1-7-2-to-testing-what-isnt-tested.md)), but no spec sends it a request yet. Moving `palette.spec.ts`'s Ask AI onto it, and adding a step for ✦ Generate, is the next item in 1.7.2 on the [roadmap](./ROADMAP.md). `npm run readme-images` does cover it, against the real Claude, to take the README's screenshot, but it runs by hand and not in CI.
 
 Demo guests also write anonymously to the production database, bounded by the per-IP limit, the snippet and folder caps, and the field limits.
