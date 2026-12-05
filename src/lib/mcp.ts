@@ -95,7 +95,7 @@ async function runTool(
 
 export function mcpServer(deps: McpDeps, user: SignedIn): McpServer {
   const server = new McpServer(
-    { name: "snippr", version: "1.7.1" },
+    { name: "snippr", version: "1.7.2" },
     { instructions: INSTRUCTIONS },
   );
 
