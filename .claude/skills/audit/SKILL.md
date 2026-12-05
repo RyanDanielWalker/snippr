@@ -96,6 +96,7 @@ Look for:
 
 - From `git log` since the last code audit (or the whole history the first time): what changed. Since [0054](../../../docs/adr/0054-credit-claude-in-the-readme-not-on-every-commit.md), commits don't carry a `Co-Authored-By: Claude` line, so don't count it. Assume Claude worked on everything since October 2026, and ask whether Ryan can answer for it.
 - Write the 5 to 7 questions an engineer would most likely ask after reading this code. For each, give where the answer lives (`file:line` or ADR) and the answer in two sentences he could say out loud.
+- Ryan dropped the quiz on 2026-12-05 ([0091](../../../docs/adr/0091-drop-the-audit-quiz.md)). Don't flag that it hasn't run, and don't suggest it as a roadmap item. The questions above still go in the report.
 - Flag anything clever enough to need explaining that has no comment or ADR, and any ADR or doc too thin for Ryan to learn the decision from ([0033](../../../docs/adr/0033-write-docs-to-learn-from-and-leave-nothing-for-ryan.md)).
 
 ## 7. Report
