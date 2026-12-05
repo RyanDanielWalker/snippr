@@ -7,11 +7,14 @@ import base from "./playwright.config";
 // keyboard handling, or layout. It needs the two browsers once:
 // npx playwright install webkit firefox
 //
-// The script runs one browser at a time, and each run resets the e2e
-// database and builds the app again. It was split because both browsers in
-// one run would start 8 demos against the limit of 5 an hour per address.
-// Each demo test now clears that count first (e2e/demo-starts.ts), so the
-// reason is gone; joining the two runs is a 1.7.2 item on the roadmap.
+// Both browsers run in one Playwright run, against one reset of the e2e
+// database and one build. With one worker, Playwright finishes every WebKit
+// test before Firefox starts. It used to be two runs, one per browser,
+// because both together would start 8 demos against the limit of 5 an hour
+// per address. Each demo test now clears that count first
+// (e2e/demo-starts.ts). Running every spec twice on one database is safe:
+// each member spec makes a user with a unique email, and the test that fills
+// the guest AI ceiling empties it again when it's done.
 export default defineConfig({
   ...base,
   projects: [
@@ -20,6 +23,7 @@ export default defineConfig({
   ],
   // Headless WebKit once froze the page after a drag, and an expect that
   // normally gives up after 5 seconds waited 15 minutes. Four runs after it
-  // passed. This caps a run, so a freeze fails it instead of hanging.
-  globalTimeout: 10 * 60_000,
+  // passed. This caps a run, so a freeze fails it instead of hanging. Ten
+  // minutes was the cap for one browser, so two get twenty.
+  globalTimeout: 20 * 60_000,
 });
