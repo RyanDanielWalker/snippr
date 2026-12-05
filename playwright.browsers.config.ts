@@ -11,7 +11,7 @@ import base from "./playwright.config";
 // database and builds the app again. It was split because both browsers in
 // one run would start 8 demos against the limit of 5 an hour per address.
 // Each demo test now clears that count first (e2e/demo-starts.ts), so the
-// reason is gone; joining the two runs is on the roadmap's Parked list.
+// reason is gone; joining the two runs is a 1.7.2 item on the roadmap.
 export default defineConfig({
   ...base,
   projects: [
