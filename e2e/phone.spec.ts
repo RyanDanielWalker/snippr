@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { clearDemoStarts } from "./demo-starts";
 
 // On a phone, a toast spans the bottom of the screen, so a dialog ends above
 // it and its buttons stay tappable while one shows (ADR 0074). `toastText`
@@ -31,6 +32,7 @@ test.use({
 test("the dashboard fits a phone, with its folders in a drawer", async ({
   page,
 }) => {
+  await clearDemoStarts();
   await page.goto("/");
   await page.getByRole("button", { name: "Try the demo" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
@@ -189,6 +191,7 @@ test("the dashboard fits a phone, with its folders in a drawer", async ({
 test("a snippet can be deleted from its card, preview, or edit form, undone, then restored, deleted forever, or emptied", async ({
   page,
 }) => {
+  await clearDemoStarts();
   await page.goto("/");
   await page.getByRole("button", { name: "Try the demo" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);

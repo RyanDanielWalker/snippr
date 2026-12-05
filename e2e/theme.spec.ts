@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { THEMES, themeAttribute } from "../src/lib/theme";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
+import { clearDemoStarts } from "./demo-starts";
 
 // The themes at phone width, where the pixel fonts are most likely to push
 // something off the side, and where the picker is tightest. Unit tests cover
@@ -37,6 +38,7 @@ async function pickTheme(page: Page, name: string) {
 }
 
 test("the 8-bit theme survives a reload and fits a phone", async ({ page }) => {
+  await clearDemoStarts();
   const html = page.locator("html");
   await page.goto("/");
   await expect(html).not.toHaveAttribute("data-theme");

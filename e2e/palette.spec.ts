@@ -6,10 +6,10 @@ import { isApplePlatform } from "../src/lib/shortcuts";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 
 // The command palette and the keyboard shortcuts (ADR 0086). Signed in as a
-// member rather than through the demo, because each demo start counts
-// against one address's five an hour, and the other specs use four. The
-// member is made the way NextAuth would leave them after OAuth, like
-// connect.spec.ts and theme.spec.ts do.
+// member rather than through the demo, so the test seeds exactly the library
+// it needs, an archived snippet included. The member is made the way
+// NextAuth would leave them after OAuth, like connect.spec.ts and
+// theme.spec.ts do.
 
 /** A member with two folders, three snippets, and one of them archived. */
 async function seedMember(): Promise<{

@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { GUEST_AI_DAILY_CEILING } from "../src/lib/rate-limit";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
+import { clearDemoStarts } from "./demo-starts";
 
 // Safari's Tab skips buttons and links unless "Press Tab to highlight each
 // item" is on in its settings; Option-Tab reaches everything. Playwright's
@@ -52,6 +53,7 @@ async function expectTabToStayIn(page: Page, dialog: Locator) {
 // Claude (src/lib/ai-search.test.ts), and a browser test is Parked on the
 // roadmap.
 test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
+  await clearDemoStarts();
   await page.goto("/");
   await page.getByRole("button", { name: "Try the demo" }).click();
 
@@ -471,10 +473,9 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   }
 
   // Once all guests have used the day's AI, AI search says so where the guest
-  // pressed Enter, and never reaches Claude (ADR 0046). Here rather than in a
-  // test of its own, because each test starts a demo, and one IP gets 5 an
-  // hour. The count goes back afterwards so a later run of the README images
-  // on this database can still search.
+  // pressed Enter, and never reaches Claude (ADR 0046). The count goes back
+  // afterwards so a later run of the README images on this database can
+  // still search.
   const database = e2eDatabase(process.env);
   if (!database.ok) throw new Error(database.message);
   const prisma = new PrismaClient({

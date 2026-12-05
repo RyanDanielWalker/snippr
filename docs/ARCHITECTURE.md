@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-03 (after ADR 0090). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-05 (after ADR 0090). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -508,6 +508,7 @@ docs/images/                    The README's screenshots and GIF, made by e2e/re
 docs/releases/                  Release notes, one file per GitHub Release (v1.1.md), published with gh release create
 e2e/
 ├── connect.spec.ts             A member makes and revokes tokens from the keyboard, and focus follows each swap and removal; a token's date follows the reader's time zone
+├── demo-starts.ts              Not a test: clearDemoStarts, which each test that starts a demo calls first so a retry isn't refused by the demo limit (ADR 0090)
 ├── demo.spec.ts                End-to-end test: demo, open a card from its title button and reach a folder's ⋯ from the keyboard, open and close its menu and delete a folder with the arrow keys, create, search, drag into a folder, move a card with Move from the keyboard and back with the mouse, drag back out through a hidden Unorganized, drag a card onto a hidden Archive row, the edit form's Save clear of a toast on two short laptop windows, Format and Undo format from the keyboard, archive and unarchive a card, the armed Delete counting a folder's archived snippets, Tab stays in dialogs, prompts wrap and code doesn't, the demo's used-up-AI message, every line of Things to try ticking, and the list staying closed
 ├── ime.spec.ts                 Enter and Escape an IME is using, in both browsers' forms, don't search, save, or close a folder name
 ├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open

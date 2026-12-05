@@ -16,8 +16,8 @@ import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 // `isComposing: false` and `keyCode` 229, which means "an IME handled
 // this key".
 //
-// Signed in as a member, not through the demo, because each demo start
-// counts against one address's five an hour (see palette.spec.ts).
+// Signed in as a member, not through the demo, so the test seeds only the
+// library it needs (see palette.spec.ts).
 
 async function seedMember(): Promise<string> {
   const database = e2eDatabase(process.env);

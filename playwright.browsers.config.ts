@@ -7,9 +7,11 @@ import base from "./playwright.config";
 // keyboard handling, or layout. It needs the two browsers once:
 // npx playwright install webkit firefox
 //
-// The script runs one browser at a time. Each run resets the e2e database,
-// and four of the tests start a demo, which is limited to 5 an hour per
-// address, so both browsers in one run would hit the limit.
+// The script runs one browser at a time, and each run resets the e2e
+// database and builds the app again. It was split because both browsers in
+// one run would start 8 demos against the limit of 5 an hour per address.
+// Each demo test now clears that count first (e2e/demo-starts.ts), so the
+// reason is gone; joining the two runs is on the roadmap's Parked list.
 export default defineConfig({
   ...base,
   projects: [
