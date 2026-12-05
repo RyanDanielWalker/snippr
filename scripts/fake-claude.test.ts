@@ -8,6 +8,7 @@ import {
   savedPromptMessage,
 } from "@/lib/ai-describe";
 import { pickWithClaude, searchPrompt } from "@/lib/ai-search";
+import { FAKE_DESCRIPTION as SPEC_DESCRIPTION } from "../e2e/fake-claude";
 import base from "../playwright.config";
 import images from "../playwright.images.config";
 import {
@@ -242,6 +243,11 @@ describe("the Playwright configs", () => {
       ANTHROPIC_BASE_URL: `http://localhost:${DEFAULT_PORT}`,
       ANTHROPIC_API_KEY: expect.stringContaining("fake"),
     });
+  });
+
+  it("give the specs the fake's own description", () => {
+    // e2e/fake-claude.ts holds a copy, since a spec can't import this file.
+    expect(SPEC_DESCRIPTION).toBe(FAKE_DESCRIPTION);
   });
 
   it("leave readme-images on the real Claude", () => {

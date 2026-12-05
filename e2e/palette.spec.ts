@@ -4,18 +4,18 @@ import { expect, test, type Page } from "@playwright/test";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { isApplePlatform } from "../src/lib/shortcuts";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
+import { FAKE_DESCRIPTION } from "./fake-claude";
 
-// The command palette and the keyboard shortcuts (ADR 0086). Signed in as a
-// member rather than through the demo, so the test seeds exactly the library
-// it needs, an archived snippet included. The member is made the way
-// NextAuth would leave them after OAuth, like connect.spec.ts and
+// The command palette and the keyboard shortcuts (ADR 0086), and the two AI
+// features, which reach the fake Claude playwright.config.ts starts
+// (ADR 0090). Signed in as a member rather than through the demo, so each
+// test seeds exactly the library it needs, an archived snippet included,
+// and the AI isn't held to the demo's daily ceiling. The member is made the
+// way NextAuth would leave them after OAuth, like connect.spec.ts and
 // theme.spec.ts do.
 
 /** A member with two folders, three snippets, and one of them archived. */
-async function seedMember(): Promise<{
-  sessionToken: string;
-  debounceId: string;
-}> {
+async function seedMember(): Promise<{ sessionToken: string }> {
   const database = e2eDatabase(process.env);
   if (!database.ok) throw new Error(database.message);
   const prisma = new PrismaClient({
@@ -42,7 +42,7 @@ async function seedMember(): Promise<{
       data: { name: "Frontend", userId: user.id },
     });
     await prisma.folder.create({ data: { name: "Backend", userId: user.id } });
-    const debounce = await prisma.snippet.create({
+    await prisma.snippet.create({
       data: {
         title: "Debounce",
         code: "export const debounce = () => {};",
@@ -71,10 +71,20 @@ async function seedMember(): Promise<{
         archivedAt: new Date(),
       },
     });
-    return { sessionToken, debounceId: debounce.id };
+    return { sessionToken };
   } finally {
     await prisma.$disconnect();
   }
+}
+
+async function signIn(page: Page, baseURL: string | undefined) {
+  const { sessionToken } = await seedMember();
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+  await page.goto("/dashboard");
 }
 
 // ⌘K or Ctrl+K, going by the user agent the way the page does
@@ -104,13 +114,7 @@ test("the palette and shortcuts reach snippets, folders, themes, and AI search",
   page,
   baseURL,
 }) => {
-  const { sessionToken, debounceId } = await seedMember();
-  await page
-    .context()
-    .addCookies([
-      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
-    ]);
-  await page.goto("/dashboard");
+  await signIn(page, baseURL);
   // The view's heading, over the cards. The sidebar has its own h2.
   const heading = page.locator("h2[data-focus-fallback]");
   const search = page.getByRole("textbox", { name: "Search snippets" });
@@ -188,29 +192,36 @@ test("the palette and shortcuts reach snippets, folders, themes, and AI search",
   await input.press(await paletteKey(page));
   await expect(palette).toBeHidden();
 
-  // Ask AI runs an AI search with the same words. The search route is
-  // answered here, so no request reaches Claude.
-  await page.route("**/api/snippets/search", (route) =>
-    route.fulfill({
-      json: [{ id: debounceId }],
-    }),
-  );
+  // Ask AI runs an AI search with the same words, through the real route,
+  // its rate limit, and the Anthropic client, to the fake Claude
+  // (scripts/fake-claude.mjs, ADR 0090). The fake picks the snippets whose
+  // line in the prompt holds every word of the query. That line has the
+  // title, language, tags, and description, but not the code, so the query
+  // is a word in Debounce's title.
   ({ palette, input } = await openPalette(page));
-  await input.fill("wait for a pause");
+  await input.fill("debounce");
   await expect(palette.getByRole("option").last()).toHaveText(
-    'Ask AI: "wait for a pause"',
+    'Ask AI: "debounce"',
   );
   await input.press("ArrowUp");
+  const searched = page.waitForResponse("**/api/snippets/search");
   await input.press("Enter");
+  // A 200 from the route, so the cards below are Claude's answer and not an
+  // error the page fell back from.
+  expect((await searched).status()).toBe(200);
   const aiSearch = page.getByRole("textbox", {
     name: "Describe the snippet you're looking for",
   });
-  await expect(aiSearch).toHaveValue("wait for a pause");
+  await expect(aiSearch).toHaveValue("debounce");
   await expect(aiSearch).toBeFocused();
   await expect(heading).toHaveText("Whole library");
   await expect(
     page.getByRole("article", { name: "Debounce", exact: true }),
   ).toBeVisible();
+  // The whole library would show this one too. The fake left it out.
+  await expect(
+    page.getByRole("article", { name: "Retry with backoff", exact: true }),
+  ).toBeHidden();
   await page.getByRole("button", { name: "✦ AI search" }).click();
 
   // "/" jumps to the search box, and isn't typed into it.
@@ -250,4 +261,31 @@ test("the palette and shortcuts reach snippets, folders, themes, and AI search",
   ({ palette, input } = await openPalette(page));
   await input.press("Escape");
   await expect(search).toBeFocused();
+});
+
+test("Generate writes a description through the real route", async ({
+  page,
+  baseURL,
+}) => {
+  await signIn(page, baseURL);
+  const card = page.getByRole("article", { name: "Debounce", exact: true });
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Edit snippet" });
+  const description = form.getByRole("textbox", {
+    name: "Description (optional)",
+  });
+  await expect(description).toHaveValue("");
+
+  // The route sends the code to the fake Claude, which answers every
+  // describe prompt with the same sentence.
+  const described = page.waitForResponse("**/api/snippets/describe");
+  await form.getByRole("button", { name: "✦ Generate" }).click();
+  expect((await described).status()).toBe(200);
+  await expect(description).toHaveValue(FAKE_DESCRIPTION);
+  await expect(form.getByRole("alert")).toHaveCount(0);
+
+  // Saved, it's on the card.
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(form).toBeHidden();
+  await expect(card).toContainText(FAKE_DESCRIPTION);
 });
