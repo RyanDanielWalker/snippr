@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { hashSessionToken } from "../src/lib/session-tokens";
+import { formatCreated } from "../src/lib/snippet-date";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 
 /**
@@ -116,12 +117,12 @@ test("a token's date is in the reader's time zone", async ({
     {
       timezoneId: "Pacific/Kiritimati",
       createdAt: "2025-03-04T23:30:00Z",
-      shown: "Made Mar 5, 2025",
+      shown: "Made Mar 5, 2025 · Never used",
     },
     {
       timezoneId: "Pacific/Pago_Pago",
       createdAt: "2025-03-04T08:00:00Z",
-      shown: "Made Mar 3, 2025",
+      shown: "Made Mar 3, 2025 · Never used",
     },
   ];
   for (const { timezoneId, createdAt, shown } of cases) {
@@ -143,4 +144,54 @@ test("a token's date is in the reader's time zone", async ({
     );
     await context.close();
   }
+});
+
+// A token's line says when an MCP client last used it (ADR 0092). The
+// request records the use after its response is sent, so the page may not
+// see it on the first reload, and the check retries.
+test("a token's line says when it was last used", async ({ page, baseURL }) => {
+  const sessionToken = await signInMember("LastUsed");
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+  await page.goto("/connect");
+
+  await page.getByLabel("Name it after where it'll live").fill("Laptop");
+  await page.getByRole("button", { name: "Make a token" }).click();
+  const token = await page
+    .locator("pre")
+    .filter({ hasText: /^snippr_\S+$/ })
+    .textContent();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  const line = page
+    .getByRole("listitem")
+    .filter({ hasText: "Laptop" })
+    .getByText(/^Made /);
+  await expect(line).toHaveText(/ · Never used$/);
+
+  // Any MCP request counts. This one asks for the tool list.
+  const res = await page.request.post("/api/mcp", {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json, text/event-stream",
+    },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+  });
+  expect(res.status()).toBe(200);
+
+  // Today, in the browser's time zone, the way the page formats it.
+  const timeZone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+  const today = formatCreated(new Date().toISOString(), timeZone);
+  await expect(async () => {
+    await page.reload();
+    // Made and used in the same minute, so both dates are today.
+    await expect(line).toHaveText(`Made ${today} · Last used ${today}`, {
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 10_000 });
 });

@@ -15,7 +15,13 @@ import { unavailableButton } from "@/lib/unavailable-button";
 import { TOKEN_NAME_MAX } from "@/lib/field-limits";
 import { clientSetups } from "@/lib/mcp-config";
 
-type TokenRow = { id: string; name: string; createdAt: string };
+type TokenRow = {
+  id: string;
+  name: string;
+  createdAt: string;
+  /** Null until an MCP request signs in with it (docs/adr/0092). */
+  lastUsedAt: string | null;
+};
 
 /**
  * Make and revoke personal access tokens for MCP clients (docs/adr/0024).
@@ -307,7 +313,14 @@ function TokenItem({ token }: { token: TokenRow }) {
       <div className="min-w-0">
         <p className="text-sm truncate">{token.name}</p>
         <p className="text-xs text-fg-subtle">
-          Made <CreatedDate iso={token.createdAt} />
+          Made <CreatedDate iso={token.createdAt} /> ·{" "}
+          {token.lastUsedAt ? (
+            <>
+              Last used <CreatedDate iso={token.lastUsedAt} />
+            </>
+          ) : (
+            "Never used"
+          )}
         </p>
         {error && (
           <p role="alert" className="text-xs text-danger-text mt-1">

@@ -24,8 +24,9 @@ export default async function ConnectPage() {
         tokens={tokens.map((t) => ({
           id: t.id,
           name: t.name,
-          // The browser formats it in the reader's time zone (CreatedDate).
+          // The browser formats both in the reader's time zone (CreatedDate).
           createdAt: t.createdAt.toISOString(),
+          lastUsedAt: t.lastUsedAt?.toISOString() ?? null,
         }))}
       />
     </ToastProvider>
