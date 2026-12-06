@@ -76,6 +76,9 @@ model ApiToken {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+  // When an MCP request last signed in with it, or null if none has. Written
+  // at most once an hour per token, after the response. See docs/adr/0092.
+  lastUsedAt DateTime?
   @@index([userId])
 }
 
