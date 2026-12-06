@@ -20,7 +20,7 @@ const at = new Date("2026-10-21T12:00:00.000Z");
 type StoredToken = TokenSummary & { userId: string; tokenHash: string };
 
 // An in-memory stand-in for the database: two users with a token each,
-// and a guest. Real hashes, so userForToken is tested end to end.
+// and a guest. Real hashes, so signInWithToken is tested end to end.
 function fakeStore(extra: StoredToken[] = []) {
   const tokens = new Map<string, StoredToken>(
     [
