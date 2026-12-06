@@ -1,10 +1,10 @@
 # 0093. Close 1.8 and scope 1.9 to OAuth for MCP clients
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Related:** `docs/ROADMAP.md`, `src/lib/mcp.ts`, `src/lib/api-tokens.ts`, `src/app/api/mcp/route.ts`, `src/app/connect/page.tsx`, [0004](./0004-nextauth-database-sessions-and-account-linking.md), [0012](./0012-demo-mode-as-expiring-guest-users.md), [0024](./0024-remote-mcp-server-with-personal-access-tokens.md), [0037](./0037-turn-on-row-level-security-with-no-policies.md), [0038](./0038-push-commits-with-a-migration-to-a-branch-first.md), [0090](./0090-close-1-7-1-and-scope-1-7-2-to-testing-what-isnt-tested.md), [0092](./0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md)
 
-**Why Proposed.** Ryan picked the milestone on 2026-12-06: "option 1, scope OAuth for MCP but don't start". The six decisions below were not his. They are Claude's recommendations, each with its options. This record becomes Accepted, with his answers written in, before the first item starts. If an answer differs from a recommendation, the roadmap's items change to match.
+**Who decided what.** Ryan picked the milestone on 2026-12-06: "option 1, scope OAuth for MCP but don't start". Claude laid out the six decisions below, each with its options and a recommendation, and this record was Proposed until he answered. He took all six as recommended the same day: "all as recommended".
 
 ## In plain English
 
@@ -57,7 +57,7 @@ Claude Code also supports OAuth. Its client document is at `https://claude.ai/oa
 
 ## Decisions inside the milestone
 
-Each is a recommendation until Ryan answers.
+Claude recommended one option in each. Ryan took all six as recommended on 2026-12-06.
 
 ### 1. Who runs the authorization server
 
@@ -66,7 +66,7 @@ Each is a recommendation until Ryan answers.
 3. **A hosted service** like WorkOS AuthKit, Auth0, or Stytch, running the authorization server on its own domain. The spec allows that. **Cost:** the service has to know who a Snippr user is. Either it becomes Snippr's sign-in, replacing NextAuth for everyone, or it is bridged to Snippr's sessions through its own integration. Either way it adds a new account, a third party in every MCP sign-in, likely a bill past a free tier, and code a reader of this repo can't see.
 4. **Replace NextAuth with Better Auth**, which has an MCP plugin. **Cost:** moving every user's sign-in, sessions, and linked accounts to a new library. That's a milestone of its own, with nothing a visitor sees.
 
-**Recommended: option 1.** The subset is small enough to read in one sitting, which suits a project whose code is part of what's shown. And the security comes from following a short list of rules exactly, which tests can check one by one.
+**Picked: option 1, as recommended.** The subset is small enough to read in one sitting, which suits a project whose code is part of what's shown. And the security comes from following a short list of rules exactly, which tests can check one by one.
 
 ### 2. How a client registers
 
@@ -74,7 +74,7 @@ Each is a recommendation until Ryan answers.
 2. **CIMD from any HTTPS URL.** Open to every client. **Cost:** Snippr would fetch any address a stranger names. That needs guarding against *server-side request forgery*: a request that tricks the server into fetching an address only it can reach, like a cloud metadata service. Guarding means refusing private addresses after looking up the name, with size and time limits and no redirects. That's fiddly on serverless and easy to get subtly wrong, for example when a name resolves to a public address when checked and a private one when fetched. The consent page would also have to vouch for clients nobody has seen.
 3. **DCR.** Every client that supports the 2025-06-18 spec knows it. **Cost:** deprecated in the newest spec. It's an open endpoint where anyone can create rows, so it needs a rate limit and cleanup. And a client's name is whatever the client says it is.
 
-**Recommended: option 1.** claude.ai supports CIMD by default, and it's the direction the spec is going. The list removes the fetch-anything risk entirely, since Snippr only ever fetches from hosts it names, at the cost of a one-line change per new client host.
+**Picked: option 1, as recommended.** claude.ai supports CIMD by default, and it's the direction the spec is going. The list removes the fetch-anything risk entirely, since Snippr only ever fetches from hosts it names, at the cost of a one-line change per new client host.
 
 ### 3. What the tokens are, and how long they last
 
@@ -82,7 +82,7 @@ Each is a recommendation until Ryan answers.
 2. **Signed JWT access tokens.** A *JWT* is a token that carries its own contents, like the user id and expiry, plus a signature, so the server can check it without a database read. **Cost:** it can't be cancelled before it expires, so Disconnect would take up to an hour. It also needs a signing key to store, rotate, and keep secret. And the read it saves isn't one Snippr feels, since every MCP request already reads the database.
 3. **Access tokens that last as long as the connection, with no refresh.** Simplest. **Cost:** the spec says access tokens should be short-lived, claude.ai's docs expect refresh tokens, and a leaked token would work until revoked, like a personal one.
 
-**Recommended: option 1.** The hour is invisible, since claude.ai refreshes five minutes before it ends. The 30 days restart with every refresh, so a connection in use never expires, and one left unused for a month asks you to Allow again.
+**Picked: option 1, as recommended.** The hour is invisible, since claude.ai refreshes five minutes before it ends. The 30 days restart with every refresh, so a connection in use never expires, and one left unused for a month asks you to Allow again.
 
 ### 4. Scopes
 
@@ -91,22 +91,24 @@ A *scope* names what a token may do, like `read` or `write`.
 1. **One scope, `snippets`,** covering all three tools, the same as a personal token. Named in the `401`'s `scope` and in `scopes_supported`. `offline_access` is not listed, as the spec says. A refresh token comes with every authorization code anyway, so no client needs to ask for one.
 2. **`snippets:read` and `snippets:write`,** with a choice on the consent page, so you could connect read-only. **Cost:** a check on each tool, a `403 insufficient_scope` path for asking for more, and a consent page with a choice on it. claude.ai asks for whatever the `401` names, so the read-only choice would have to live on Snippr's page.
 
-**Recommended: option 1.** A read-only connection goes in Parked as its own item.
+**Picked: option 1, as recommended.** A read-only connection goes in Parked as its own item.
 
 ### 5. The version
 
 1. **1.9.** A version number's middle part goes up when features are added and nothing that worked before breaks. Personal tokens keep working.
 2. **2.0.** Says something big changed. Nothing breaks, so it overstates it.
 
-**Recommended: 1.9.**
+**Picked: 1.9, as recommended.**
 
 ### 6. Personal tokens stay as they are
 
 Personal tokens don't change and don't gain an expiry in 1.9. They're what Claude Code and Cursor use today, and taking them away or making them expire would break working setups for no gain. The Parked item "An expiry on MCP tokens" stays, now about personal tokens only. OAuth connections expire by design (decision 3).
 
+**Picked as recommended.**
+
 ## How it fits together
 
-This is the design the roadmap's items build, assuming the recommendations above.
+This is the design the roadmap's items build, from the decisions above.
 
 - **Discovery.** `GET /.well-known/oauth-protected-resource/api/mcp` returns `resource: "https://snippr.dev/api/mcp"`, `authorization_servers: ["https://snippr.dev"]`, and `scopes_supported: ["snippets"]`. `GET /.well-known/oauth-authorization-server` returns the issuer `https://snippr.dev`, the authorization endpoint `/oauth/authorize`, the token endpoint `/api/oauth/token`, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code", "refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`, and `authorization_response_iss_parameter_supported: true`. The site's address comes from configuration (`NEXTAUTH_URL`), never from the request's `Host` header, which a client can set to anything.
 - **The consent page,** `/oauth/authorize`, is a page, not an API route. Signed out, it sends you to log in and back to itself. The login page accepts a return address only if it's a path on Snippr starting `/oauth/authorize`, so it can't be used to send people elsewhere. That kind of hole is called an *open redirect*. Demo guests are refused, as they are for personal tokens ([0012](./0012-demo-mode-as-expiring-guest-users.md), [0024](./0024-remote-mcp-server-with-personal-access-tokens.md)). The page checks the request before showing anything: a client on the trusted list, a return address in its document, S256, a `resource` naming `/api/mcp`, and the `snippets` scope. A bad client id or return address gets an error page, never a redirect, because redirecting to an address that failed the check is exactly what an attacker wants. Then it shows the client's name, the host it will return to, and what it can do, with Allow and Deny. The spec requires showing that host. For a `localhost` return address, which is how Claude Code gets the code back on your own machine, the page says so in words: "It will send you back to a program on this computer." Allow makes a code that lasts 60 seconds and works once, stored as a hash with the PKCE challenge, the return address, and the resource, and redirects back with `code`, `state`, and `iss`. Deny redirects back with `error=access_denied`.
