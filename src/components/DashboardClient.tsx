@@ -29,6 +29,7 @@ import ThingsToTry, {
 } from "@/components/ThingsToTry";
 import { useToast } from "@/components/Toaster";
 import { TOAST_ROOM } from "@/lib/toasts";
+import { DRAG_DISTANCE } from "@/lib/drag-hint";
 import { useDialogFocus } from "@/components/useDialogFocus";
 import { useKeepFocus } from "@/components/useKeepFocus";
 import {
@@ -162,9 +163,11 @@ export default function DashboardClient({
   // Mouse drags only, in practice. On a touch screen the browser takes the same
   // gesture as a scroll and cancels the pointer, so dragging never starts and
   // the page still scrolls. A phone moves snippets with the card's Move button.
+  // A press becomes a drag past DRAG_DISTANCE pixels. An archived or deleted
+  // card shows its hint at the same distance (useDragHint, docs/adr/0092).
   const sensors = useSensors(
     useSensor(PointerSensor, {
-      activationConstraint: { distance: 8 },
+      activationConstraint: { distance: DRAG_DISTANCE },
     }),
   );
 

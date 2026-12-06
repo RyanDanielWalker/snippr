@@ -577,6 +577,41 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   await expect(card("Long code")).toBeVisible();
   // It still opens: dnd-kit would call a card that can't be dragged disabled.
   await expect(card("Long code")).not.toHaveAttribute("aria-disabled");
+  // Trying to drag it says why it won't move (ADR 0092). Pressed and carried
+  // 20 pixels, well past the sensor's 8, the card stays where it is and a
+  // toast names the button that frees it. Letting go doesn't open the
+  // preview, as letting go of a real drag doesn't.
+  const archivedPreview = page.getByRole("dialog", { name: "Long code" });
+  const archivedHint = page.getByText(
+    "Archived snippets stay put. Unarchive this one to move it.",
+  );
+  // Mouse coordinates are the window's, so the card has to be in it.
+  await card("Long code").getByRole("heading").scrollIntoViewIfNeeded();
+  const heading = await card("Long code").getByRole("heading").boundingBox();
+  if (!heading) throw new Error("The Long code card isn't on screen");
+  const press = {
+    x: heading.x + heading.width / 2,
+    y: heading.y + heading.height / 2,
+  };
+  await page.mouse.move(press.x, press.y);
+  await page.mouse.down();
+  await page.mouse.move(press.x + 20, press.y, { steps: 5 });
+  await expect(archivedHint).toBeVisible();
+  await page.mouse.up();
+  await expect(archivedPreview).toBeHidden();
+  await expect(card("Long code")).toBeVisible();
+  // A plain click on its title still opens the preview, and shows no hint.
+  // The hint's toast goes first, so a new one would be seen.
+  await page
+    .locator("div[data-focus-item]", { has: archivedHint })
+    .getByRole("button", { name: "Dismiss" })
+    .click();
+  await expect(archivedHint).toBeHidden();
+  await cardTitle("Long code").click();
+  await expect(archivedPreview).toBeVisible();
+  await expect(archivedHint).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(archivedPreview).toBeHidden();
   await card("Long code")
     .getByRole("button", { name: "Unarchive", exact: true })
     .click();

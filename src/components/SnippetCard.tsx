@@ -11,6 +11,8 @@ import { useCopy } from "@/components/useCopy";
 import { useDeleteSnippet } from "@/components/useDeleteSnippet";
 import { useArchiveSnippet } from "@/components/useArchiveSnippet";
 import { useRestoreSnippet } from "@/components/useRestoreSnippet";
+import { useDragHint } from "@/components/useDragHint";
+import { dragHint } from "@/lib/drag-hint";
 import { goneIn } from "@/lib/trash";
 import { unavailableButton } from "@/lib/unavailable-button";
 import type { Snippet, Folder } from "@/lib/library-types";
@@ -54,6 +56,8 @@ export default function SnippetCard({
   const restore = useRestoreSnippet(snippet.id, isArchived);
   // Archived and deleted cards open, but can't be dragged.
   const fixed = isArchived || isDeleted;
+  // So trying to drag one says why it won't move (docs/adr/0092).
+  const hint = useDragHint(dragHint(snippet));
   const [showEdit, setShowEdit] = useState(false);
 
   // `attributes` would make the whole card a button (role, tabIndex), which
@@ -127,11 +131,16 @@ export default function SnippetCard({
         ref={setNodeRef}
         style={style}
         // A mouse drag starts anywhere on the card, the title included.
-        {...listeners}
+        // dnd-kit gives no listeners to a card it calls disabled, so on an
+        // archived or deleted card the hint's handler is the only one.
+        {...(listeners ?? { onPointerDown: hint.onPointerDown })}
         // A click anywhere opens the preview. So does Enter or Space on the
         // title button, whose click bubbles up to here. Edit, Copy, and the
-        // rest stop theirs, so they never open it.
-        onClick={() => !isDragging && onPreviewChange(true)}
+        // rest stop theirs, so they never open it. Nor does a press that
+        // tried to drag a card that can't move and got the hint.
+        onClick={() =>
+          !isDragging && !hint.swallowClick() && onPreviewChange(true)
+        }
         titleButton={{
           // "Press Enter to open the snippet...", from DndContext.
           "aria-describedby": attributes["aria-describedby"],
