@@ -4,11 +4,16 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { apiError, unexpectedError } from "@/lib/api-errors";
 import { errorMessage } from "@/lib/api-client";
-import { userForToken, type TokenStore } from "@/lib/api-tokens";
+import {
+  signInWithToken,
+  type TokenSignIn,
+  type TokenStore,
+} from "@/lib/api-tokens";
 import type { ApiUser } from "@/lib/auth";
 import { searchSnippets, type AiSearchDeps } from "@/lib/ai-search";
 import { LANGUAGES } from "@/lib/field-limits";
 import { createSnippet, getSnippet, type SnippetStore } from "@/lib/snippets";
+import { shouldRecordUse } from "@/lib/token-last-used";
 
 /**
  * The MCP server at `/api/mcp` (see docs/adr/0024), minus Next and Prisma.
@@ -24,6 +29,14 @@ export type McpDeps = {
   snippets: SnippetStore;
   search: AiSearchDeps;
   findTokenUser: TokenStore["findUser"];
+  /** Saves when a token was last used (docs/adr/0092). */
+  recordTokenUse: TokenStore["recordUse"];
+  /**
+   * Runs work once the response has been sent, so the client never waits
+   * on it. `after` from next/server in the route; tests pass their own.
+   */
+  afterResponse: (work: () => Promise<void>) => void;
+  now?: () => Date;
   log?: (...args: unknown[]) => void;
 };
 
@@ -37,14 +50,16 @@ export async function handleMcpRequest(
   deps: McpDeps,
   req: Request,
 ): Promise<Response> {
-  const user = await userForToken(deps.findTokenUser, req);
-  if (!user) {
+  const signIn = await signInWithToken(deps.findTokenUser, req);
+  if (!signIn) {
     return apiError(
       401,
       "That token doesn't work. Make a new one on snippr.dev/connect.",
       { "WWW-Authenticate": 'Bearer realm="snippr"' },
     );
   }
+  const { user } = signIn;
+  recordUseLater(deps, signIn);
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -52,6 +67,24 @@ export async function handleMcpRequest(
   });
   await mcpServer(deps, user).connect(transport);
   return transport.handleRequest(req);
+}
+
+/**
+ * Saves the token's last use after the response, at most once an hour
+ * (shouldRecordUse). It counts as a use whatever the request asked for,
+ * since the token signed in. A failed write is logged and goes no further:
+ * a date a little behind matters less than a tool call that failed.
+ */
+function recordUseLater(deps: McpDeps, { user, token }: TokenSignIn) {
+  const now = (deps.now ?? (() => new Date()))();
+  if (!shouldRecordUse(token.lastUsedAt, now)) return;
+  deps.afterResponse(async () => {
+    try {
+      await deps.recordTokenUse(token.id, user.id, now);
+    } catch (err) {
+      (deps.log ?? console.error)("Couldn't record a token's use:", err);
+    }
+  });
 }
 
 /** The API's functions read a `Request`; this is the one a tool hands them. */

@@ -8,7 +8,7 @@ import {
   generateToken,
   hashToken,
   listTokens,
-  userForToken,
+  signInWithToken,
   type TokenStore,
   type TokenSummary,
 } from "./api-tokens";
@@ -28,6 +28,7 @@ function fakeStore(extra: StoredToken[] = []) {
         id: "token-mine",
         name: "Laptop",
         createdAt: at,
+        lastUsedAt: null,
         userId: "user-me",
         tokenHash: hashToken("snippr_mine"),
       },
@@ -35,6 +36,7 @@ function fakeStore(extra: StoredToken[] = []) {
         id: "token-theirs",
         name: "Theirs",
         createdAt: at,
+        lastUsedAt: null,
         userId: "user-other",
         tokenHash: hashToken("snippr_theirs"),
       },
@@ -42,6 +44,7 @@ function fakeStore(extra: StoredToken[] = []) {
         id: "token-guest",
         name: "Guest",
         createdAt: at,
+        lastUsedAt: null,
         userId: "user-guest",
         tokenHash: hashToken("snippr_guest"),
       },
@@ -56,10 +59,11 @@ function fakeStore(extra: StoredToken[] = []) {
   let nextId = 1;
   const own = (userId: string) =>
     [...tokens.values()].filter((t) => t.userId === userId);
-  const toSummary = ({ id, name, createdAt }: StoredToken) => ({
+  const toSummary = ({ id, name, createdAt, lastUsedAt }: StoredToken) => ({
     id,
     name,
     createdAt,
+    lastUsedAt,
   });
   // Whether the lock was held at each count and create, in order.
   let held = false;
@@ -76,7 +80,12 @@ function fakeStore(extra: StoredToken[] = []) {
     create: vi.fn(
       async (data: { userId: string; name: string; tokenHash: string }) => {
         heldAt.push(held);
-        const created = { id: `token-new-${nextId++}`, createdAt: at, ...data };
+        const created = {
+          id: `token-new-${nextId++}`,
+          createdAt: at,
+          lastUsedAt: null,
+          ...data,
+        };
         tokens.set(created.id, created);
         return toSummary(created);
       },
@@ -88,7 +97,14 @@ function fakeStore(extra: StoredToken[] = []) {
     }),
     findUser: vi.fn(async (tokenHash: string) => {
       const token = [...tokens.values()].find((t) => t.tokenHash === tokenHash);
-      return token ? (users.get(token.userId) ?? null) : null;
+      const user = token && users.get(token.userId);
+      if (!token || !user) return null;
+      return { ...user, token: { id: token.id, lastUsedAt: token.lastUsedAt } };
+    }),
+    // Matches on id and userId, like the Prisma store.
+    recordUse: vi.fn(async (id: string, userId: string, at: Date) => {
+      const token = tokens.get(id);
+      if (token?.userId === userId) token.lastUsedAt = at;
     }),
     // Nothing here runs at once, so the lock just hands over the store.
     withCreateLock: vi.fn(async (_userId: string, work) => {
@@ -149,25 +165,25 @@ describe("bearerToken", () => {
   });
 });
 
-describe("userForToken", () => {
-  it("finds the token's owner", async () => {
+describe("signInWithToken", () => {
+  it("finds the token's owner, and which token it is", async () => {
     const store = fakeStore();
     expect(
-      await userForToken(store.findUser, withAuth("Bearer snippr_mine")),
-    ).toEqual(me);
+      await signInWithToken(store.findUser, withAuth("Bearer snippr_mine")),
+    ).toEqual({ user: me, token: { id: "token-mine", lastUsedAt: null } });
   });
 
   it("is null for an unknown token", async () => {
     const store = fakeStore();
     expect(
-      await userForToken(store.findUser, withAuth("Bearer snippr_nope")),
+      await signInWithToken(store.findUser, withAuth("Bearer snippr_nope")),
     ).toBeNull();
   });
 
   it("doesn't look up something that isn't a Snippr token", async () => {
     const store = fakeStore();
     expect(
-      await userForToken(store.findUser, withAuth("Bearer ghp_abc")),
+      await signInWithToken(store.findUser, withAuth("Bearer ghp_abc")),
     ).toBeNull();
     expect(store.findUser).not.toHaveBeenCalled();
   });
@@ -175,7 +191,7 @@ describe("userForToken", () => {
   it("refuses a guest's token", async () => {
     const store = fakeStore();
     expect(
-      await userForToken(store.findUser, withAuth("Bearer snippr_guest")),
+      await signInWithToken(store.findUser, withAuth("Bearer snippr_guest")),
     ).toBeNull();
   });
 });
@@ -189,7 +205,12 @@ describe("listTokens", () => {
     const res = await listTokens(fakeStore(), me);
     const body = await res.json();
     expect(body).toEqual([
-      { id: "token-mine", name: "Laptop", createdAt: at.toISOString() },
+      {
+        id: "token-mine",
+        name: "Laptop",
+        createdAt: at.toISOString(),
+        lastUsedAt: null,
+      },
     ]);
   });
 });
@@ -229,6 +250,7 @@ describe("createToken", () => {
       id: `token-extra-${i}`,
       name: "Extra",
       createdAt: at,
+      lastUsedAt: null,
       userId: "user-me",
       tokenHash: `hash-${i}`,
     }));
@@ -257,10 +279,10 @@ describe("createToken", () => {
       body.token,
     );
 
-    // And the new token signs in as its owner.
+    // And the new token signs in as its owner, never used yet.
     expect(
-      await userForToken(store.findUser, withAuth(`Bearer ${body.token}`)),
-    ).toEqual(me);
+      await signInWithToken(store.findUser, withAuth(`Bearer ${body.token}`)),
+    ).toEqual({ user: me, token: { id: body.id, lastUsedAt: null } });
   });
 });
 
@@ -296,7 +318,7 @@ describe("deleteToken", () => {
     const res = await deleteToken(store, me, request({ id: "token-mine" }));
     expect(res.status).toBe(200);
     expect(
-      await userForToken(store.findUser, withAuth("Bearer snippr_mine")),
+      await signInWithToken(store.findUser, withAuth("Bearer snippr_mine")),
     ).toBeNull();
   });
 });

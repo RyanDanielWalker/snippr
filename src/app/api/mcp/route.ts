@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { withErrors } from "@/lib/api-errors";
 import { snippetStore } from "@/lib/library-store";
 import { tokenStore } from "@/lib/token-store";
@@ -22,6 +23,9 @@ export const POST = withErrors(async (req: Request) =>
         ask: askClaude,
       },
       findTokenUser: tokenStore.findUser,
+      // The last-used write runs once the response is sent (docs/adr/0092).
+      recordTokenUse: tokenStore.recordUse,
+      afterResponse: after,
     },
     req,
   ),

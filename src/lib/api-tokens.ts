@@ -23,7 +23,23 @@ export const TOKEN_PREFIX = "snippr_";
 // session mint thousands.
 export const TOKEN_CAP = 10;
 
-export type TokenSummary = { id: string; name: string; createdAt: Date };
+export type TokenSummary = {
+  id: string;
+  name: string;
+  createdAt: Date;
+  /** When an MCP request last signed in with it, or null if none has. */
+  lastUsedAt: Date | null;
+};
+
+/**
+ * What the MCP sign-in looks up by a token's hash: whose token it is, and
+ * which token, so the request can record its use (docs/adr/0092).
+ */
+export type TokenOwner = {
+  id: string;
+  guestExpiresAt: Date | null;
+  token: { id: string; lastUsedAt: Date | null };
+};
 
 /** What making a token reads and writes, both under one lock. */
 export type TokenCreateStore = Pick<TokenStore, "count" | "create">;
@@ -40,9 +56,12 @@ export type TokenStore = {
   /** Only deletes a token the user owns. False means nothing matched. */
   delete(id: string, userId: string): Promise<boolean>;
   /** Who a token belongs to, by its hash, or null if no token has it. */
-  findUser(
-    tokenHash: string,
-  ): Promise<{ id: string; guestExpiresAt: Date | null } | null>;
+  findUser(tokenHash: string): Promise<TokenOwner | null>;
+  /**
+   * Sets a token's last use. Only touches a token the user owns, and does
+   * nothing if the token has been revoked since.
+   */
+  recordUse(id: string, userId: string, at: Date): Promise<void>;
   /**
    * Runs `work` with the user's other token creates held until it
    * finishes, like SnippetStore's (docs/adr/0025).
@@ -69,22 +88,28 @@ export function bearerToken(req: Request): string | null {
   return match ? match[1] : null;
 }
 
+/** A request signed in by a token: who it is, and which token it used. */
+export type TokenSignIn = {
+  user: NonNullable<ApiUser>;
+  token: TokenOwner["token"];
+};
+
 /**
- * The user a request's token belongs to, or null. The token side of
- * `currentUser()` in src/lib/auth.ts.
+ * Who a request's token signs in as, and which token it is, or null. The
+ * token side of `currentUser()` in src/lib/auth.ts.
  */
-export async function userForToken(
+export async function signInWithToken(
   findUser: TokenStore["findUser"],
   req: Request,
-): Promise<ApiUser> {
+): Promise<TokenSignIn | null> {
   const token = bearerToken(req);
   if (!token?.startsWith(TOKEN_PREFIX)) return null;
 
-  const user = await findUser(hashToken(token));
+  const owner = await findUser(hashToken(token));
   // Guests can't make tokens. Refusing one anyway means a guest's token,
   // however it came to exist, never outlives the guest's 24 hours.
-  if (!user || isGuest(user)) return null;
-  return { id: user.id, isGuest: false };
+  if (!owner || isGuest(owner)) return null;
+  return { user: { id: owner.id, isGuest: false }, token: owner.token };
 }
 
 function tokenNotFound() {

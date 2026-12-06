@@ -43,7 +43,12 @@ describe("tokenStore", () => {
 
     const tokens = await tokenStore.list(ana.id);
     expect(tokens.map((t) => t.name)).toEqual(["Older", "Newer"]);
-    expect(Object.keys(tokens[0]).sort()).toEqual(["createdAt", "id", "name"]);
+    expect(Object.keys(tokens[0]).sort()).toEqual([
+      "createdAt",
+      "id",
+      "lastUsedAt",
+      "name",
+    ]);
   });
 
   it("counts only the user's tokens", async () => {
@@ -78,14 +83,49 @@ describe("tokenStore", () => {
     expect(await tokenStore.count(ben.id)).toBe(0);
   });
 
-  it("finds a token's owner by hash, or null", async () => {
-    await tokenStore.create({ userId: ben.id, name: "Ben's", tokenHash: "b" });
+  it("finds a token's owner by hash, with the token's id and last use, or null", async () => {
+    const bens = await tokenStore.create({
+      userId: ben.id,
+      name: "Ben's",
+      tokenHash: "b",
+    });
+    expect(bens.lastUsedAt).toBeNull();
 
     expect(await tokenStore.findUser("b")).toEqual({
       id: ben.id,
       guestExpiresAt: null,
+      token: { id: bens.id, lastUsedAt: null },
     });
     expect(await tokenStore.findUser("nope")).toBeNull();
+  });
+
+  it("records a use only on a token the user owns", async () => {
+    const bens = await tokenStore.create({
+      userId: ben.id,
+      name: "Ben's",
+      tokenHash: "b",
+    });
+    const at = new Date(Date.UTC(2026, 11, 6, 9, 30));
+
+    // Ana can't stamp Ben's token.
+    await tokenStore.recordUse(bens.id, ana.id, at);
+    expect((await tokenStore.findUser("b"))?.token.lastUsedAt).toBeNull();
+
+    await tokenStore.recordUse(bens.id, ben.id, at);
+    expect((await tokenStore.findUser("b"))?.token.lastUsedAt).toEqual(at);
+    expect((await tokenStore.list(ben.id))[0].lastUsedAt).toEqual(at);
+  });
+
+  it("records nothing, and doesn't throw, for a token revoked since", async () => {
+    const bens = await tokenStore.create({
+      userId: ben.id,
+      name: "Ben's",
+      tokenHash: "b",
+    });
+    await tokenStore.delete(bens.id, ben.id);
+    await expect(
+      tokenStore.recordUse(bens.id, ben.id, new Date()),
+    ).resolves.toBeUndefined();
   });
 
   it("refuses two tokens with the same hash", async () => {

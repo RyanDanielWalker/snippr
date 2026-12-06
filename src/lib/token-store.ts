@@ -10,7 +10,12 @@ import type { TokenCreateStore, TokenStore } from "@/lib/api-tokens";
  */
 
 // Everything but the hash, which never leaves the server.
-const summary = { id: true, name: true, createdAt: true } as const;
+const summary = {
+  id: true,
+  name: true,
+  createdAt: true,
+  lastUsedAt: true,
+} as const;
 
 function tokenCreateStore(db: Prisma.TransactionClient): TokenCreateStore {
   return {
@@ -39,9 +44,26 @@ export const tokenStore: TokenStore = {
   async findUser(tokenHash) {
     const token = await prisma.apiToken.findUnique({
       where: { tokenHash },
-      select: { user: { select: { id: true, guestExpiresAt: true } } },
+      select: {
+        id: true,
+        lastUsedAt: true,
+        user: { select: { id: true, guestExpiresAt: true } },
+      },
     });
-    return token?.user ?? null;
+    if (!token) return null;
+    return {
+      ...token.user,
+      token: { id: token.id, lastUsedAt: token.lastUsedAt },
+    };
+  },
+
+  // updateMany, not update: it matches on userId too, and a token revoked
+  // between the lookup and this write matches nothing instead of throwing.
+  async recordUse(id, userId, at) {
+    await prisma.apiToken.updateMany({
+      where: { id, userId },
+      data: { lastUsedAt: at },
+    });
   },
 
   withCreateLock: (userId, work) =>

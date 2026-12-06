@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AskClaude } from "./ai";
-import { hashToken } from "./api-tokens";
+import { hashToken, type TokenOwner, type TokenStore } from "./api-tokens";
 import { handleMcpRequest, type McpDeps } from "./mcp";
 import type { IncrementUsage } from "./rate-limit";
 import type { SnippetStore } from "./snippets";
@@ -35,9 +35,34 @@ function snippet(id: string, userId: string, title = `Snippet ${id}`): Snippet {
   };
 }
 
-const TOKENS: Record<string, { id: string; guestExpiresAt: Date | null }> = {
-  [hashToken("snippr_mine")]: { id: "user-me", guestExpiresAt: null },
-  [hashToken("snippr_guest")]: { id: "user-guest", guestExpiresAt: at },
+// The clock every request reads, three hours after `at`.
+const now = new Date("2026-10-21T15:00:00.000Z");
+const minutesAgo = (minutes: number) =>
+  new Date(now.getTime() - minutes * 60 * 1000);
+
+const owner = (
+  id: string,
+  guestExpiresAt: Date | null,
+  token: TokenOwner["token"],
+): TokenOwner => ({ id, guestExpiresAt, token });
+
+const TOKENS: Record<string, TokenOwner> = {
+  [hashToken("snippr_mine")]: owner("user-me", null, {
+    id: "token-mine",
+    lastUsedAt: null,
+  }),
+  [hashToken("snippr_recent")]: owner("user-me", null, {
+    id: "token-recent",
+    lastUsedAt: minutesAgo(10),
+  }),
+  [hashToken("snippr_stale")]: owner("user-me", null, {
+    id: "token-stale",
+    lastUsedAt: minutesAgo(61),
+  }),
+  [hashToken("snippr_guest")]: owner("user-guest", at, {
+    id: "token-guest",
+    lastUsedAt: null,
+  }),
 };
 
 function fakeDeps(extra: Snippet[] = []) {
@@ -87,6 +112,10 @@ function fakeDeps(extra: Snippet[] = []) {
     withCreateLock: (_userId, work) => work(store),
   };
 
+  // What `after` would run once the response is sent. A test runs it when
+  // it chooses, which is how it checks the response didn't wait for it.
+  const afterWork: (() => Promise<void>)[] = [];
+
   const deps = {
     snippets: store,
     search: {
@@ -105,9 +134,14 @@ function fakeDeps(extra: Snippet[] = []) {
       log: vi.fn(),
     },
     findTokenUser: vi.fn(async (hash: string) => TOKENS[hash] ?? null),
+    recordTokenUse: vi.fn<TokenStore["recordUse"]>(async () => {}),
+    afterResponse: vi.fn((work: () => Promise<void>) => {
+      afterWork.push(work);
+    }),
+    now: () => now,
     log: vi.fn(),
   } satisfies McpDeps;
-  return { deps, snippets };
+  return { deps, snippets, afterWork };
 }
 
 const clients: Client[] = [];
@@ -195,6 +229,65 @@ describe("signing in", () => {
       name: "snippr",
       version: packageJson.version,
     });
+  });
+});
+
+// docs/adr/0092, decision 3: at most one write an hour per token, after
+// the response, and a failed write never fails the request.
+describe("recording a token's use", () => {
+  it("saves a never-used token's first use, only after the response", async () => {
+    const { deps, afterWork } = fakeDeps();
+    const res = await handleMcpRequest(deps, mcpPost("Bearer snippr_mine"));
+
+    expect(res.status).toBe(200);
+    expect(deps.recordTokenUse).not.toHaveBeenCalled();
+    expect(afterWork).toHaveLength(1);
+
+    await afterWork[0]();
+    expect(deps.recordTokenUse).toHaveBeenCalledWith(
+      "token-mine",
+      "user-me",
+      now,
+    );
+  });
+
+  it("writes nothing for a token used in the last hour", async () => {
+    const { deps } = fakeDeps();
+    const res = await handleMcpRequest(deps, mcpPost("Bearer snippr_recent"));
+    expect(res.status).toBe(200);
+    expect(deps.afterResponse).not.toHaveBeenCalled();
+  });
+
+  it("writes again once the last use is more than an hour old", async () => {
+    const { deps, afterWork } = fakeDeps();
+    await handleMcpRequest(deps, mcpPost("Bearer snippr_stale"));
+    await afterWork[0]();
+    expect(deps.recordTokenUse).toHaveBeenCalledWith(
+      "token-stale",
+      "user-me",
+      now,
+    );
+  });
+
+  it("logs a failed write and leaves the response alone", async () => {
+    const { deps, afterWork } = fakeDeps();
+    deps.recordTokenUse.mockRejectedValue(new Error("database down"));
+    const res = await handleMcpRequest(deps, mcpPost("Bearer snippr_mine"));
+
+    expect(res.status).toBe(200);
+    await expect(afterWork[0]()).resolves.toBeUndefined();
+    expect(deps.log).toHaveBeenCalledWith(
+      "Couldn't record a token's use:",
+      expect.any(Error),
+    );
+  });
+
+  it("records nothing for a token that doesn't sign in", async () => {
+    const { deps } = fakeDeps();
+    await handleMcpRequest(deps, mcpPost("Bearer snippr_guest"));
+    await handleMcpRequest(deps, mcpPost("Bearer snippr_nope"));
+    await handleMcpRequest(deps, mcpPost());
+    expect(deps.afterResponse).not.toHaveBeenCalled();
   });
 });
 
