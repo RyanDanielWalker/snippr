@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-07 (after ADR 0094). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-07 (after ADR 0095). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -16,7 +16,7 @@ flowchart LR
     MCPClient["MCP client<br/>Claude Code, Cursor"]
 
     subgraph Vercel["Vercel: snippr.dev"]
-        Pages["Server Components<br/>/, /login, /dashboard<br/>+ start-demo Server Action"]
+        Pages["Server Components<br/>/, /login, /dashboard, /connect, /oauth/authorize<br/>+ Server Actions: start the demo, answer an app"]
         API["Route Handlers<br/>/api/snippets, /api/folders, /api/tokens, /api/trash,<br/>/api/snippets/search, /api/snippets/describe"]
         MCP["MCP server<br/>/api/mcp"]
         Auth["NextAuth<br/>/api/auth/*"]
@@ -319,7 +319,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Two pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), and the check on which apps may ask (`src/lib/oauth-clients.ts`). No page or route calls either yet. This section describes what the rows mean and what the check does, and the rest arrives with the roadmap's next items.
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Three pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), and the consent page with Allow and Deny (`/oauth/authorize`). Nothing tells an app that the page exists, and the code it hands out can't be traded for tokens yet. Both arrive with the roadmap's next items.
 
 There are three tables, each below the one before:
 
@@ -358,9 +358,50 @@ The checks run in this order, and the first failure stops the rest:
 
 **A refusal has a reason, for the page, and a detail, for the log.** The reasons are `invalid-client-id`, `untrusted-host`, `unreachable`, `invalid-document`, and `invalid-redirect-uri`. Only `unreachable` is worth trying again: it means a timeout, a dropped connection, a `429`, or a `5xx`. Each refusal is logged as "Refused an OAuth client:" with the client id. That's how a missing host gets noticed, since Anthropic doesn't publish the address of claude.ai's own document.
 
-**What this doesn't prove.** Client ids aren't secret, so anyone can send Claude Code's. The check means that a code can only go where Claude Code's document says. For a `localhost` address, that's whichever program on your computer is listening, which is why the consent page will say so in words.
+**What this doesn't prove.** Client ids aren't secret, so anyone can send Claude Code's. The check means that a code can only go where Claude Code's document says. For a `localhost` address, that's whichever program on your computer is listening, which is why the consent page says so in words.
 
 The tests use a fake fetch for each refusal. Three more use the real one against a small local server, because a fake can't show that a redirect isn't followed or that a stalled answer is given up on.
+
+#### The consent page
+
+An app connects by sending your browser to `/oauth/authorize` with its request in the address. Split over lines, and without the encoding, Claude Code's looks like this:
+
+```text
+/oauth/authorize
+  ?client_id=https://claude.ai/oauth/claude-code-client-metadata
+  &redirect_uri=http://localhost:3118/callback
+  &response_type=code
+  &code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+  &code_challenge_method=S256
+  &resource=https://snippr.dev/api/mcp
+  &scope=snippets
+  &state=xyz
+```
+
+The page (`src/app/oauth/authorize/page.tsx`) shows one of four things, checked in this order:
+
+1. **Not signed in:** it sends you to `/login` and back. A demo guest is told the demo can't connect apps, with a button that leaves the demo and signs in. This comes first so that only a member's visit makes Snippr fetch anything.
+2. **An app or return address that fails `checkClient`:** an error page that says why and shows the client id. It's never a redirect, because the only place to redirect to is the address that just failed.
+3. **20 connected apps already:** it says so, with a link to the Connect page and no Allow ([0095](./adr/0095-cap-connected-apps-at-20-and-refuse-at-the-limit.md)).
+4. **Otherwise, the question:** "Allow Claude Code to use your snippets?", what the app can do, where the answer will go, and which account you're signed in to.
+
+If the app is known but the rest of its request is wrong, you don't see a page at all. You go straight back to the app with an error code it can read, like `invalid_target` when `resource` isn't `/api/mcp`. `checkRequest` in `src/lib/oauth-authorize.ts` makes these decisions. A parameter given twice is refused, so that two pieces of code can't each read a different copy.
+
+**Pressing a button checks everything again.** Allow and Deny are Server Actions (`src/app/actions/answer-oauth-request.ts`). Next.js refuses one that didn't come from our own pages, so another site can't press Allow for you. But the form carries the request back as plain text, which the person sending it can change. So `answerRequest` trusts nothing from the first check and runs it again. If something no longer passes, it sends you back to the page, which explains.
+
+**What Allow does.** It makes a code from 32 random bytes and stores the code's hash with the PKCE challenge, the return address, and the resource. Then it sends you back to the app:
+
+```text
+http://localhost:3118/callback?code=...&state=xyz&iss=https://snippr.dev
+```
+
+The code lasts 60 seconds. `state` is the app's own value, returned untouched so the app can match the answer to its question. `iss` (issuer) names the server that answered, so an app connected to several can tell that the code came from the one it asked. Deny sends `error=access_denied` in place of the code and stores nothing.
+
+**The limit holds under a lock.** Allow counts your connections and adds the new one inside `withConnectLock`, which makes your other presses of Allow wait. `oauth-store.db.test.ts` sends 10 at once against a limit of 3 and checks that 3 get in. The store has no other way to add a connection.
+
+**Coming back after signing in.** The consent page sends you to `/login?returnTo=/oauth/authorize?...`. Anyone can write a link to the login page, so `returnPath` (`src/lib/return-path.ts`) accepts that one path and sends everything else to the dashboard. Without it, `/login?returnTo=https://evil.example` would be an *open redirect*: a link that starts with snippr.dev and ends up somewhere else. If GitHub or Google refuses the sign-in, NextAuth comes back to `/login` without `returnTo`, so a second try leads to the dashboard and you start again from the app.
+
+**Snippr's own address comes from `NEXTAUTH_URL`** (`src/lib/oauth-server.ts`), never from the request. A request says which host it's for in its `Host` header, and a client can write anything there.
 
 ### Recently deleted
 
@@ -634,8 +675,10 @@ src/
 │   ├── page.tsx                Landing page; signed-in users go to /dashboard
 │   ├── login/page.tsx          Sign-in page
 │   ├── actions/start-demo.ts   Server Action: create a guest and sign in as it
+│   ├── actions/answer-oauth-request.ts  Server Actions: Allow and Deny on the consent page (logic in lib/oauth-authorize.ts)
 │   ├── dashboard/page.tsx      Server Component: auth check + data load
 │   ├── connect/page.tsx        MCP tokens: make one, see what to paste, revoke
+│   ├── oauth/authorize/page.tsx  The consent page: may this app use your snippets? (logic in lib/oauth-authorize.ts)
 │   ├── layout.tsx              Root layout, fonts, metadata and link previews, the theme from its cookie
 │   ├── error.tsx               What a page that throws shows: retry, a way home, a log reference (tested)
 │   ├── opengraph-image.tsx     Link preview image, rendered at build time from the theme tokens
@@ -654,6 +697,7 @@ src/
 ├── components/
 │   ├── DashboardClient.tsx     Interactive dashboard, DnD context (tested: two server renders give the cards the same ids)
 │   ├── ConnectClient.tsx       The Connect page's token form, new-token panel, and list
+│   ├── ConsentForm.tsx        Allow and Deny on the consent page, and a guest's way out of the demo
 │   ├── FolderSidebar.tsx       The Library panel (a drawer on phones): All snippets, Unorganized, Archive, Recently deleted, then folders indented under them; collapses to an icon rail whose rows are still drop targets (tested: when Unorganized and Archive show, including mid-drag, the count's color under a drag, the rail's names and letters, and that only the open row is `aria-current`)
 │   ├── FolderMenu.tsx          A folder's ⋯ button and its Rename and two-step Delete
 │   ├── MoveMenu.tsx            A card's Move button and its list of places, for moving without a drag
@@ -683,7 +727,7 @@ src/
 │   ├── LogoMark.tsx            The logo, colors passed in, and the Wordmark for page headers
 │   ├── ThemePicker.tsx         ThemeProvider, useTheme (also used by the palette), and the Theme menu with a swatch per theme: cookie and data-theme, in the browser
 │   ├── ThingsToTry.tsx         The demo's checklist, TryProvider, and markTried(), which ticks a line in the cookie
-│   └── LoginButton.tsx         OAuth buttons
+│   └── LoginButton.tsx         GitHub and Google buttons, and where to go once signed in
 ├── lib/
 │   ├── ai.ts                   The one Claude client: model, timeout, retries, askClaude()
 │   ├── ai-describe.ts          /api/snippets/describe: sign-in, validation, rate limit, in order (tested)
@@ -728,11 +772,14 @@ src/
 │   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
-│   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses; not called by any route yet (tested)
-│   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup; not called by any route yet (tested against Postgres)
+│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit (tested)
+│   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses (tested)
+│   ├── oauth-server.ts         The OAuth server's own address, from NEXTAUTH_URL, and its one scope (tested)
+│   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
 │   ├── rate-limit.ts           Rate-limit windows and decisions, member and guest AI limits, each address's daily share, the guests' daily ceiling (tested)
 │   ├── request-body.ts         Reads a JSON body and checks it against a schema, or returns a 400 (tested)
+│   ├── return-path.ts          Where signing in leads: the dashboard, or back to the consent page (tested)
 │   ├── security-headers.ts     Headers on every response, applied in next.config.ts (tested)
 │   ├── session-tokens.ts       Stores session tokens as their SHA-256, for NextAuth and the demo (tested, and against Postgres)
 │   ├── sign-in-errors.ts       Login error messages (tested)
