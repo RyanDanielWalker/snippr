@@ -125,5 +125,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0091](./0091-drop-the-audit-quiz.md) | Drop the audit quiz | Accepted |
 | [0092](./0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md) | Close 1.7.2 and scope 1.8 to two small things a visitor sees | Accepted |
 | [0093](./0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md) | Close 1.8 and scope 1.9 to OAuth for MCP clients | Accepted |
+| [0094](./0094-one-oauth-connection-per-allow.md) | One OAuth connection per Allow | Accepted |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.

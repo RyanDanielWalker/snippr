@@ -23,6 +23,7 @@ model User {
   folders       Folder[]
   aiUsage       AiUsage[]
   apiTokens     ApiToken[]
+  oauthConnections OAuthConnection[]
   // Set only for demo guests: after this the guest is signed out and can be
   // deleted, along with everything it owns. See docs/adr/0012.
   guestExpiresAt DateTime?
@@ -80,6 +81,69 @@ model ApiToken {
   // at most once an hour per token, after the response. See docs/adr/0092.
   lastUsedAt DateTime?
   @@index([userId])
+}
+
+// One app a user allowed to use their library through OAuth, such as
+// claude.ai. Each press of Allow makes its own row, so the same app on two
+// machines is two connections and either can go without the other. Deleting
+// the row is what disconnects: its code and tokens go with it. See
+// docs/adr/0093 and docs/adr/0094.
+model OAuthConnection {
+  id         String       @id @default(cuid())
+  // The web address of the client's metadata document, which is its id.
+  clientId   String
+  // The name in that document when Allow was pressed.
+  clientName String
+  scope      String
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codes      OAuthCode[]
+  tokens     OAuthToken[]
+  createdAt  DateTime     @default(now())
+  // When an MCP request last signed in through it, or null if none has.
+  // Written at most once an hour, like ApiToken's. See docs/adr/0092.
+  lastUsedAt DateTime?
+  @@index([userId])
+}
+
+// The short-lived code the consent page hands a client, which the client
+// trades for tokens. Only its SHA-256 is stored. A used code is kept until it
+// expires, with usedAt set, so a second use can be told from a made-up code.
+model OAuthCode {
+  id            String          @id @default(cuid())
+  codeHash      String          @unique
+  // PKCE: the client's hash of a secret it reveals only when it trades the code.
+  codeChallenge String
+  redirectUri   String
+  // The address the tokens will be good for: the MCP server's.
+  resource      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  connectionId  String
+  connection    OAuthConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime        @default(now())
+  @@index([connectionId])
+}
+
+enum OAuthTokenKind {
+  ACCESS
+  REFRESH
+}
+
+// An access or refresh token, as its SHA-256. usedAt is only ever set on a
+// refresh token: each works once, and a used one is kept until it expires so
+// that seeing it again reveals a leaked copy. See docs/adr/0093, decision 3.
+model OAuthToken {
+  id           String          @id @default(cuid())
+  tokenHash    String          @unique
+  kind         OAuthTokenKind
+  resource     String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  connectionId String
+  connection   OAuthConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime        @default(now())
+  @@index([connectionId])
 }
 
 // One row per user, AI endpoint, and rate-limit window. See docs/adr/0011.

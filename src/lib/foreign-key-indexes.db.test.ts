@@ -47,6 +47,6 @@ describe("foreign key indexes", () => {
       FROM pg_constraint
       WHERE contype = 'f' AND connamespace = current_schema()::regnamespace
     `;
-    expect(count).toBeGreaterThanOrEqual(6);
+    expect(count).toBeGreaterThanOrEqual(10);
   });
 });
