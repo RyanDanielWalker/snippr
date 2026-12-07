@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-06 (after ADR 0093). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-07 (after ADR 0094). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -203,6 +203,9 @@ erDiagram
     User ||--o{ Folder : "owns"
     User ||--o{ AiUsage : "is counted in"
     User ||--o{ ApiToken : "connects with"
+    User ||--o{ OAuthConnection : "allows"
+    OAuthConnection ||--o{ OAuthCode : "starts from"
+    OAuthConnection ||--o{ OAuthToken : "holds"
     Folder |o--o{ Snippet : "groups"
 
     User {
@@ -250,6 +253,33 @@ erDiagram
         string userId FK
         datetime lastUsedAt "null until an MCP request uses it"
     }
+    OAuthConnection {
+        string id PK
+        string clientId "address of the app's document"
+        string clientName
+        string scope
+        string userId FK
+        datetime lastUsedAt "null until an MCP request uses it"
+    }
+    OAuthCode {
+        string id PK
+        string codeHash UK "SHA-256 of the code"
+        string codeChallenge "PKCE"
+        string redirectUri
+        string resource
+        datetime expiresAt
+        datetime usedAt "null until traded"
+        string connectionId FK
+    }
+    OAuthToken {
+        string id PK
+        string tokenHash UK "SHA-256 of the token"
+        enum kind "ACCESS or REFRESH"
+        string resource
+        datetime expiresAt
+        datetime usedAt "refresh only, null until replaced"
+        string connectionId FK
+    }
     AiUsage {
         string userId PK, FK
         string bucket PK "describe or search"
@@ -278,6 +308,7 @@ erDiagram
 - `GuestAiDay` counts the AI calls of all demo guests together, one row per UTC day. It isn't linked to any user, so deleting an expired guest can't lower the count ([0046](./adr/0046-a-shared-daily-ceiling-on-demo-ai-calls.md)). Its rows are kept, as a record of demo use.
 - `GuestAiAddressDay` counts demo guests' AI calls per hashed IP and UTC day. Rows from earlier days are deleted whenever a demo starts ([0047](./adr/0047-give-each-address-a-share-of-the-demo-ai-ceiling.md)).
 - `ApiToken` holds the personal access tokens MCP clients sign in with, as a SHA-256 of each token, never the token itself ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)). `lastUsedAt` is when an MCP request last signed in with the token, kept to within an hour, and empty until one has ([0092](./adr/0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md)). The MCP section below explains how it's written.
+- `OAuthConnection`, `OAuthCode`, and `OAuthToken` are for apps that connect through OAuth instead of a pasted token. Nothing in the app uses them yet. See "OAuth connections" below.
 - `DemoStart` counts demos started per IP and hour. It isn't linked to any user ([0012](./adr/0012-demo-mode-as-expiring-guest-users.md)).
 - `User.email` is stored lowercase ([0010](./adr/0010-store-emails-lowercased.md)). Besides its plain unique index, a second unique index on `lower(email)` makes the database refuse two users whose emails differ only in capital letters, in case a write ever skips the app's lowercasing. Prisma's schema can't describe an index on an expression, so it exists only in the migration `20261116203530_unique_lowercase_email`, with a comment in `schema.prisma` pointing at it. A `test:db` test (`src/lib/email-case.db.test.ts`) checks it ([0060](./adr/0060-refuse-case-only-duplicate-emails-with-a-unique-index-on-lower-email.md)).
 - `Account`, `Session`, and `VerificationToken` are the standard NextAuth adapter tables. `VerificationToken` is unused because there's no email sign-in.
@@ -285,6 +316,24 @@ erDiagram
 - Every foreign key column has an index, since Postgres doesn't add one for the referencing side. A `test:db` test (`src/lib/foreign-key-indexes.db.test.ts`) fails if a new relation arrives without its `@@index`.
 - Every table has row-level security on, with no policies. Postgres then refuses every ordinary role except the table's owner, and the app connects as the owner. Superusers and Supabase's `service_role` key still bypass it, so what this closes off is the Data API's public key, even if the API were turned on. A `test:db` test (`src/lib/row-level-security.db.test.ts`) fails if a new table forgets it ([0037](./adr/0037-turn-on-row-level-security-with-no-policies.md)).
 - Schema changes are SQL migrations in `prisma/migrations/`, starting from a baseline of the schema as it stood in October 2026. Production builds apply new ones before building the app ([0016](./adr/0016-apply-migrations-in-the-production-build.md)).
+
+### OAuth connections
+
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). The tables and their store (`src/lib/oauth-store.ts`) came first. No page or route calls the store yet, so this section describes what the rows mean, and the rest arrives with the roadmap's next items.
+
+There are three tables, each below the one before:
+
+- **A connection** is one app you allowed. Every press of Allow makes its own, so Claude Code on a laptop and on a desktop are two connections, and disconnecting one leaves the other working ([0094](./adr/0094-one-oauth-connection-per-allow.md)). Disconnecting is deleting the row: its code and tokens go with it, so the app's next request is refused.
+- **A code** is what Allow hands the app: a secret that lasts 60 seconds and works once. The app trades it for tokens. The row also holds the *PKCE challenge*, a hash of a second secret that only the app knows. Someone who steals the code from the address bar can't trade it without that secret.
+- **A token** is either an *access token*, which the app sends with each request for an hour, or a *refresh token*, which it trades for a new pair when the hour is up. A refresh token lasts 30 days and also works once.
+
+Codes and tokens are stored as SHA-256 hashes, like personal tokens, so a leaked row can't be used to sign in. `resource` is the address a token is good for, which will always be `/api/mcp`'s. The store copies it from the code to its tokens, and from each refresh token to the next pair, so nothing along the way can change it.
+
+**A used secret is kept, not deleted.** `usedAt` records when a code was traded or a refresh token replaced, and the row stays until it expires. For example, an app trades refresh token A for B. If A shows up again, someone else may have a copy. Because A's row is still there with `usedAt` set, Snippr can tell that apart from a made-up token. The token endpoint will answer it by deleting the whole connection. It could also be the app itself, trying again because the reply with B got lost. Snippr can't tell the two apart, so it takes the safe side, and the cost is pressing Allow again.
+
+**One trade at a time.** `tradeCode` and `rotateRefreshToken` each run in a transaction that starts by locking the connection's row (`SELECT ... FOR UPDATE`). A second transaction that wants the row waits for the first to finish. So if two requests bring the same refresh token at once, one gets new tokens and the other gets `false`. A disconnect waits its turn too, then deletes whatever the refresh just stored. `oauth-store.db.test.ts` sends 10 trades at once and checks that one wins. It also runs a disconnect against a refresh 40 times, each slightly later than the last, and checks that neither throws and no token is left.
+
+**Cleaning up needs no scheduled job.** Each trade deletes that connection's expired codes and tokens. A connection with no code left to trade and no refresh token left to use can never work again: the app never finished connecting, or it went 30 days unused. `list` leaves those out, and the user's next Allow deletes them.
 
 ### Recently deleted
 
@@ -652,6 +701,7 @@ src/
 │   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
+│   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup; not called by any route yet (tested against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
 │   ├── rate-limit.ts           Rate-limit windows and decisions, member and guest AI limits, each address's daily share, the guests' daily ceiling (tested)
 │   ├── request-body.ts         Reads a JSON body and checks it against a schema, or returns a 400 (tested)
