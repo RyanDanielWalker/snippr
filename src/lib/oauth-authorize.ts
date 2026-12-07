@@ -1,0 +1,215 @@
+import { randomBytes } from "node:crypto";
+import { hashToken } from "@/lib/api-tokens";
+import type { ApiUser } from "@/lib/auth";
+import {
+  checkClient,
+  type ClientDeps,
+  type ClientRefusal,
+  type TrustedClient,
+} from "@/lib/oauth-clients";
+import {
+  AUTHORIZE_PATH,
+  OAUTH_SCOPE,
+  type OAuthServer,
+} from "@/lib/oauth-server";
+import type { OAuthStore } from "@/lib/oauth-store";
+
+/**
+ * The rules behind the consent page, `/oauth/authorize` (see docs/adr/0093
+ * and docs/adr/0095). An app sends you there with a request in the address.
+ * If you press Allow, you go back to the app with a code it can trade for
+ * tokens.
+ *
+ * The page runs `checkRequest` before it shows anything, and `answerRequest`
+ * runs it again when a button is pressed. The form carries the request back
+ * as text, and anyone signed in can send a form with any text in it.
+ */
+
+/** Long enough for the app to trade it, which it does straight away. */
+export const CODE_LIFETIME_MS = 60 * 1000;
+
+/**
+ * Connected apps per user (docs/adr/0095). Twice the token limit, because
+ * connecting the same app again leaves the old one on the list.
+ */
+export const CONNECTION_CAP = 20;
+
+/** A request that passed every check. */
+export type AuthorizeRequest = {
+  client: TrustedClient;
+  redirectUri: string;
+  codeChallenge: string;
+  /** The app's own value, sent back to it untouched. */
+  state: string | null;
+};
+
+export type RequestCheck =
+  | { kind: "ok"; request: AuthorizeRequest }
+  /** The app is who it says, but asked wrongly. It gets told, at `url`. */
+  | { kind: "send-back"; url: string }
+  /** Shown as an error page. Never a redirect: the address isn't trusted. */
+  | { kind: "refused"; reason: ClientRefusal; clientId: string };
+
+export type CheckDeps = ClientDeps & { server: OAuthServer };
+
+/** OAuth's names for what can be wrong with a request. */
+type RequestError =
+  | "access_denied"
+  | "invalid_request"
+  | "invalid_scope"
+  | "invalid_target"
+  | "unsupported_response_type";
+
+// Every parameter Snippr reads. OAuth allows each one only once.
+const PARAMS = [
+  "client_id",
+  "redirect_uri",
+  "response_type",
+  "code_challenge",
+  "code_challenge_method",
+  "resource",
+  "scope",
+  "state",
+] as const;
+
+export async function checkRequest(
+  deps: CheckDeps,
+  params: URLSearchParams,
+): Promise<RequestCheck> {
+  // One given twice counts as missing, so no check can read the first copy
+  // while something else uses the second.
+  const get = (name: (typeof PARAMS)[number]) => {
+    const values = params.getAll(name);
+    return values.length === 1 ? values[0] : null;
+  };
+
+  // The app and its return address come first. Until both pass, there's
+  // nowhere safe to send an error.
+  const clientId = get("client_id") ?? "";
+  const redirectUri = get("redirect_uri") ?? "";
+  const checked = await checkClient(deps, clientId, redirectUri);
+  if (!checked.ok) {
+    return { kind: "refused", reason: checked.reason, clientId };
+  }
+
+  const state = get("state");
+  const error = requestError(deps.server, params, get);
+  if (error) {
+    const url = sendBack(deps.server, { redirectUri, state }, { error });
+    return { kind: "send-back", url };
+  }
+  return {
+    kind: "ok",
+    request: {
+      client: checked.client,
+      redirectUri,
+      codeChallenge: get("code_challenge")!,
+      state,
+    },
+  };
+}
+
+function requestError(
+  server: OAuthServer,
+  params: URLSearchParams,
+  get: (name: (typeof PARAMS)[number]) => string | null,
+): RequestError | null {
+  if (PARAMS.some((name) => params.getAll(name).length > 1)) {
+    return "invalid_request";
+  }
+
+  const responseType = get("response_type");
+  if (!responseType) return "invalid_request";
+  if (responseType !== "code") return "unsupported_response_type";
+
+  // PKCE, with the challenge as a SHA-256 hash. A SHA-256 is always 43
+  // characters in this encoding. Leaving the method out means "plain", where
+  // the challenge is the secret itself, so it has to be named.
+  if (get("code_challenge_method") !== "S256") return "invalid_request";
+  if (!/^[\w-]{43}$/.test(get("code_challenge") ?? "")) {
+    return "invalid_request";
+  }
+
+  if (get("resource") !== server.resource) return "invalid_target";
+
+  // No scope means the only one there is. Others beside it are ignored,
+  // which OAuth allows: the token endpoint says which scope was given.
+  const scope = get("scope");
+  if (scope && !scope.split(" ").includes(OAUTH_SCOPE)) return "invalid_scope";
+  return null;
+}
+
+/** The app's return address with an answer added to it. */
+function sendBack(
+  server: OAuthServer,
+  { redirectUri, state }: Pick<AuthorizeRequest, "redirectUri" | "state">,
+  answer: { code: string } | { error: RequestError },
+): string {
+  const url = new URL(redirectUri);
+  for (const [name, value] of Object.entries(answer)) {
+    url.searchParams.set(name, value);
+  }
+  if (state !== null) url.searchParams.set("state", state);
+  // Says which server answered, so an app connected to several can tell that
+  // a code came from the one it asked.
+  url.searchParams.set("iss", server.issuer);
+  return url.href;
+}
+
+export type AnswerDeps = CheckDeps & {
+  store: Pick<OAuthStore, "withConnectLock">;
+  now?: () => Date;
+};
+
+/**
+ * Acts on Allow or Deny, and says where the browser goes next: back to the
+ * app, or back to the consent page if the request can't go ahead. The page
+ * checks everything again and shows why, so the reasons are written once.
+ */
+export async function answerRequest(
+  deps: AnswerDeps,
+  user: ApiUser,
+  params: URLSearchParams,
+  answer: "allow" | "deny",
+): Promise<string> {
+  const consentPage = `${AUTHORIZE_PATH}?${params}`;
+  if (!user || user.isGuest) return consentPage;
+
+  const checked = await checkRequest(deps, params);
+  if (checked.kind === "refused") return consentPage;
+  if (checked.kind === "send-back") return checked.url;
+
+  const { request } = checked;
+  if (answer === "deny") {
+    return sendBack(deps.server, request, { error: "access_denied" });
+  }
+
+  const code = randomBytes(32).toString("base64url");
+  // The count and the insert share one lock, so the count is still true when
+  // the insert lands (docs/adr/0025).
+  const connected = await deps.store.withConnectLock(
+    user.id,
+    async (locked) => {
+      const now = (deps.now ?? (() => new Date()))();
+      if ((await locked.count(user.id, now)) >= CONNECTION_CAP) return false;
+      await locked.connect(
+        {
+          userId: user.id,
+          clientId: request.client.id,
+          clientName: request.client.name,
+          scope: OAUTH_SCOPE,
+          code: {
+            codeHash: hashToken(code),
+            codeChallenge: request.codeChallenge,
+            redirectUri: request.redirectUri,
+            resource: deps.server.resource,
+            expiresAt: new Date(now.getTime() + CODE_LIFETIME_MS),
+          },
+        },
+        now,
+      );
+      return true;
+    },
+  );
+  return connected ? sendBack(deps.server, request, { code }) : consentPage;
+}
