@@ -1,0 +1,26 @@
+/**
+ * What Snippr's OAuth server calls itself (see docs/adr/0093, "How it fits
+ * together").
+ */
+
+/** The one scope: everything the MCP tools do, like a personal token. */
+export const OAUTH_SCOPE = "snippets";
+
+export const AUTHORIZE_PATH = "/oauth/authorize";
+
+export type OAuthServer = {
+  /** Who hands out the codes and tokens, like `https://snippr.dev`. */
+  issuer: string;
+  /** What a token is good for, like `https://snippr.dev/api/mcp`. */
+  resource: string;
+};
+
+/**
+ * Read from NEXTAUTH_URL, never from the request's Host header, which a
+ * client can set to anything.
+ */
+export function oauthServer(env: { NEXTAUTH_URL?: string }): OAuthServer {
+  if (!env.NEXTAUTH_URL) throw new Error("NEXTAUTH_URL is not set");
+  const issuer = new URL(env.NEXTAUTH_URL).origin;
+  return { issuer, resource: `${issuer}/api/mcp` };
+}

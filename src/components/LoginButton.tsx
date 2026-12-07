@@ -2,11 +2,12 @@
 
 import { signIn } from "next-auth/react";
 
-export default function LoginButton() {
+/** `returnTo` is where to go once signed in, already checked by returnPath. */
+export default function LoginButton({ returnTo }: { returnTo: string }) {
   return (
     <div className="flex flex-col gap-3 items-center">
       <button
-        onClick={() => signIn("github", { callbackUrl: "/dashboard" })}
+        onClick={() => signIn("github", { callbackUrl: returnTo })}
         className="flex items-center gap-3 bg-inverse text-inverse-fg shadow-press case-control px-6 py-3 rounded-box font-medium hover:bg-inverse-hover transition w-64 justify-center"
       >
         <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor">
@@ -16,7 +17,7 @@ export default function LoginButton() {
       </button>
 
       <button
-        onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
+        onClick={() => signIn("google", { callbackUrl: returnTo })}
         className="flex items-center gap-3 bg-inverse text-inverse-fg shadow-press case-control px-6 py-3 rounded-box font-medium hover:bg-inverse-hover transition w-64 justify-center"
       >
         <svg viewBox="0 0 24 24" className="w-5 h-5">
