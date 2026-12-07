@@ -319,7 +319,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). The tables and their store (`src/lib/oauth-store.ts`) came first. No page or route calls the store yet, so this section describes what the rows mean, and the rest arrives with the roadmap's next items.
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Two pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), and the check on which apps may ask (`src/lib/oauth-clients.ts`). No page or route calls either yet. This section describes what the rows mean and what the check does, and the rest arrives with the roadmap's next items.
 
 There are three tables, each below the one before:
 
@@ -334,6 +334,33 @@ Codes and tokens are stored as SHA-256 hashes, like personal tokens, so a leaked
 **One trade at a time.** `tradeCode` and `rotateRefreshToken` each run in a transaction that starts by locking the connection's row (`SELECT ... FOR UPDATE`). A second transaction that wants the row waits for the first to finish. So if two requests bring the same refresh token at once, one gets new tokens and the other gets `false`. A disconnect waits its turn too, then deletes whatever the refresh just stored. `oauth-store.db.test.ts` sends 10 trades at once and checks that one wins. It also runs a disconnect against a refresh 40 times, each slightly later than the last, and checks that neither throws and no token is left.
 
 **Cleaning up needs no scheduled job.** Each trade deletes that connection's expired codes and tokens. A connection with no code left to trade and no refresh token left to use can never work again: the app never finished connecting, or it went 30 days unused. `list` leaves those out, and the user's next Allow deletes them.
+
+#### Which apps may ask
+
+Before the consent page can say "Allow Claude Code to use your snippets?", Snippr has to know that the request really describes Claude Code, and that the answer will go back to it. `checkClient` in `src/lib/oauth-clients.ts` takes the two things a request claims, a *client id* and a *return address*, and gives back the app's id and name, or the reason it was refused.
+
+The client id is a web address, and the app describes itself in a JSON document there. This is called a *Client ID Metadata Document*. Claude Code's, at `https://claude.ai/oauth/claude-code-client-metadata`, says in part:
+
+```json
+{
+  "client_id": "https://claude.ai/oauth/claude-code-client-metadata",
+  "client_name": "Claude Code",
+  "redirect_uris": ["http://localhost/callback", "http://127.0.0.1/callback"]
+}
+```
+
+The checks run in this order, and the first failure stops the rest:
+
+1. **The address, before anything is fetched.** It must be HTTPS, on a host in `TRUSTED_CLIENT_HOSTS`, which is only `claude.ai` today. Anyone can put any client id in a link. If Snippr fetched whatever it was given, a stranger could point it at an address only a server can reach, which is called *server-side request forgery*. With a list, there's nothing to point. A host covers only itself: `files.claude.ai` and `claude.ai:8443` are refused. The address must also be in its normal form already, so `https://claude.ai/a/../b` is refused instead of being read as `https://claude.ai/b`. The standard compares client ids letter by letter, so each app should have one spelling.
+2. **The fetch.** It gets 5 seconds and 5 KB, which is the limit the standard suggests (the real document is 317 bytes). Redirects aren't followed, since one could lead off the list. The answer must be a `200` with a JSON content type, which keeps out an ordinary web page on a trusted host. Nothing is cached, so a change to a document counts straight away, at the cost of one small request per check.
+3. **The document.** The SDK's `OAuthClientMetadataSchema` checks the general shape. Snippr adds that `client_id` must equal the address it came from, so a copy of the document somewhere else can't pass as the original. The name must be there, at most 100 characters, with no invisible ones. And the app must be able to connect the one way Snippr offers: a code, with no client secret or key.
+4. **The return address.** It must be one of the document's `redirect_uris`, letter for letter, and either HTTPS or on your own computer. This is the check that stops a code from being sent to someone else. The one exception is the port on `http://localhost` and `http://127.0.0.1`. Claude Code listens on whichever port is free, so `http://localhost:3118/callback` matches `http://localhost/callback`. `http://localhost:1@evil.example/callback` doesn't: the `localhost:1` before the `@` is read as a username and password, and the address goes to `evil.example`.
+
+**A refusal has a reason, for the page, and a detail, for the log.** The reasons are `invalid-client-id`, `untrusted-host`, `unreachable`, `invalid-document`, and `invalid-redirect-uri`. Only `unreachable` is worth trying again: it means a timeout, a dropped connection, a `429`, or a `5xx`. Each refusal is logged as "Refused an OAuth client:" with the client id. That's how a missing host gets noticed, since Anthropic doesn't publish the address of claude.ai's own document.
+
+**What this doesn't prove.** Client ids aren't secret, so anyone can send Claude Code's. The check means that a code can only go where Claude Code's document says. For a `localhost` address, that's whichever program on your computer is listening, which is why the consent page will say so in words.
+
+The tests use a fake fetch for each refusal. Three more use the real one against a small local server, because a fake can't show that a redirect isn't followed or that a stalled answer is given up on.
 
 ### Recently deleted
 
@@ -701,6 +728,7 @@ src/
 │   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
+│   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses; not called by any route yet (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup; not called by any route yet (tested against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
 │   ├── rate-limit.ts           Rate-limit windows and decisions, member and guest AI limits, each address's daily share, the guests' daily ceiling (tested)
