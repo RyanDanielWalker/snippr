@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
  * keys apart, so a user's folder creates never wait on their snippet ones.
  */
 export type CreateLockKind =
-  "snippet-create" | "folder-create" | "token-create";
+  "snippet-create" | "folder-create" | "token-create" | "oauth-connect";
 
 /**
  * Runs `work` in a transaction that first takes a lock keyed on the user and

@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { withUserLock } from "@/lib/create-lock";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -77,12 +78,31 @@ export type Trade = {
   refresh: NewToken;
 };
 
-export type OAuthStore = {
+/** What pressing Allow reads and writes, both under one lock. */
+export type ConnectStore = Pick<OAuthStore, "count"> & {
   /**
    * Makes a connection and its code together, and clears away the user's
    * connections that can never be used again.
    */
   connect(data: NewConnection, now: Date): Promise<{ id: string }>;
+};
+
+export type OAuthStore = {
+  /**
+   * How many connections the user has that work or still could, for the
+   * limit. Includes one whose code is waiting to be traded, which `list`
+   * leaves out.
+   */
+  count(userId: string, now: Date): Promise<number>;
+  /**
+   * Runs `work` with the user's other presses of Allow held until it
+   * finishes (docs/adr/0025). The only way to reach `connect`, so nothing
+   * can add a connection without the lock the limit needs.
+   */
+  withConnectLock<T>(
+    userId: string,
+    work: (store: ConnectStore) => Promise<T>,
+  ): Promise<T>;
   /** The user's working connections, oldest first. */
   list(userId: string, now: Date): Promise<ConnectionSummary[]>;
   /**
@@ -113,6 +133,12 @@ const unspent = (now: Date) => ({ usedAt: null, expiresAt: { gt: now } });
 
 const hasRefreshToken = (now: Date) => ({
   tokens: { some: { kind: "REFRESH" as const, ...unspent(now) } },
+});
+
+// With no code left to trade and no refresh token left to use, a connection
+// can't come back to life.
+const alive = (now: Date) => ({
+  OR: [hasRefreshToken(now), { codes: { some: unspent(now) } }],
 });
 
 /**
@@ -156,24 +182,28 @@ async function issueTokens(
   });
 }
 
-export const oauthStore: OAuthStore = {
-  connect: ({ code, ...connection }, now) =>
-    prisma.$transaction(async (tx) => {
-      // With no code left to trade and no refresh token left to use, a
-      // connection can't come back to life, so its row is only clutter.
-      await tx.oAuthConnection.deleteMany({
-        where: {
-          userId: connection.userId,
-          NOT: {
-            OR: [hasRefreshToken(now), { codes: { some: unspent(now) } }],
-          },
-        },
+function connectStore(db: Prisma.TransactionClient): ConnectStore {
+  return {
+    count: (userId, now) =>
+      db.oAuthConnection.count({ where: { userId, ...alive(now) } }),
+
+    async connect({ code, ...connection }, now) {
+      await db.oAuthConnection.deleteMany({
+        where: { userId: connection.userId, NOT: alive(now) },
       });
-      return tx.oAuthConnection.create({
+      return db.oAuthConnection.create({
         data: { ...connection, codes: { create: code } },
         select: { id: true },
       });
-    }),
+    },
+  };
+}
+
+export const oauthStore: OAuthStore = {
+  count: connectStore(prisma).count,
+
+  withConnectLock: (userId, work) =>
+    withUserLock("oauth-connect", userId, (tx) => work(connectStore(tx))),
 
   // One whose code was never traded has no tokens, so it isn't listed: the
   // app never finished connecting.

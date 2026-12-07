@@ -29,28 +29,35 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-/** Presses Allow: a connection with a code that lasts 60 seconds. */
+/** What Allow stores: a connection with a code that lasts 60 seconds. */
+function newConnection(
+  userId: string,
+  codeHash: string,
+  now = NOW,
+): NewConnection {
+  return {
+    userId,
+    clientId: "https://client.example/metadata.json",
+    clientName: "Claude",
+    scope: "snippets",
+    code: {
+      codeHash,
+      codeChallenge: "challenge",
+      redirectUri: "https://client.example/callback",
+      resource: RESOURCE,
+      expiresAt: new Date(now.getTime() + 60 * SECOND),
+    },
+  };
+}
+
+/** Presses Allow. */
 function allow(
   userId: string,
   codeHash: string,
   { now = NOW, ...rest }: Partial<NewConnection> & { now?: Date } = {},
 ) {
-  return oauthStore.connect(
-    {
-      userId,
-      clientId: "https://client.example/metadata.json",
-      clientName: "Claude",
-      scope: "snippets",
-      code: {
-        codeHash,
-        codeChallenge: "challenge",
-        redirectUri: "https://client.example/callback",
-        resource: RESOURCE,
-        expiresAt: new Date(now.getTime() + 60 * SECOND),
-      },
-      ...rest,
-    },
-    now,
+  return oauthStore.withConnectLock(userId, (locked) =>
+    locked.connect({ ...newConnection(userId, codeHash, now), ...rest }, now),
   );
 }
 
@@ -148,6 +155,38 @@ describe("connect", () => {
     expect(left.map((c) => c.id).sort()).toEqual(
       [working.id, bens.id, pending.id, newest.id].sort(),
     );
+  });
+});
+
+describe("count", () => {
+  it("counts the user's connections that work or still could", async () => {
+    await allow(ana.id, "untraded");
+    await allow(ana.id, "traded");
+    await trade("traded", "traded");
+    await allow(ben.id, "bens");
+    expect(await oauthStore.count(ana.id, NOW)).toBe(2);
+
+    // The untraded code runs out first, then the refresh token.
+    expect(await oauthStore.count(ana.id, after(60 * SECOND))).toBe(1);
+    expect(await oauthStore.count(ana.id, after(30 * DAY))).toBe(0);
+  });
+});
+
+describe("withConnectLock", () => {
+  it("keeps a limit when many presses of Allow arrive at once", async () => {
+    const limit = 3;
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        oauthStore.withConnectLock(ana.id, async (locked) => {
+          if ((await locked.count(ana.id, NOW)) >= limit) return false;
+          await locked.connect(newConnection(ana.id, `code-${i}`), NOW);
+          return true;
+        }),
+      ),
+    );
+
+    expect(results.filter(Boolean)).toHaveLength(limit);
+    expect(await prisma.oAuthConnection.count()).toBe(limit);
   });
 });
 
