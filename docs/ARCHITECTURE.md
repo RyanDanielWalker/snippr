@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-07 (after ADR 0095). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-08 (after ADR 0096). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -19,6 +19,7 @@ flowchart LR
         Pages["Server Components<br/>/, /login, /dashboard, /connect, /oauth/authorize<br/>+ Server Actions: start the demo, answer an app"]
         API["Route Handlers<br/>/api/snippets, /api/folders, /api/tokens, /api/trash,<br/>/api/snippets/search, /api/snippets/describe"]
         MCP["MCP server<br/>/api/mcp"]
+        Token["OAuth token endpoint<br/>/api/oauth/token"]
         Auth["NextAuth<br/>/api/auth/*"]
     end
 
@@ -31,6 +32,8 @@ flowchart LR
     Browser -- "sign in" --> Auth
     MCPClient -- "JSON-RPC + Bearer token" --> MCP
     MCP -- "Prisma" --> DB
+    MCPClient -. "code for tokens (not advertised yet)" .-> Token
+    Token -- "Prisma" --> DB
     MCP -- "messages.create" --> Claude
     Pages -- "Prisma" --> DB
     API -- "Prisma" --> DB
@@ -165,6 +168,8 @@ Every Route Handler follows the same pattern. For snippets and folders it lives 
 
 One exception to that order: making a token refuses a demo guest with `403` before it reads the body, since no body could make that request acceptable.
 
+One route is outside the pattern: the OAuth token endpoint, `/api/oauth/token`. An app calls it to *get* a token, so there's no session or token to start from. The code or refresh token in the body is the proof, and the user comes from the row it matches. See "Trading a code for tokens" below.
+
 Lists are always filtered with `where: { userId }`, so one user can never see another's data. Foreign keys in a request body get the same rule: when a snippet is created or updated, its `folderId` must be null, left out, or a folder you own, or the request gets a `403` (`src/lib/folder-ownership.ts`; history in [0006](./adr/0006-folders-as-optional-one-to-many.md)). On create the cap comes first, so a full library answers `409` before the folder is checked.
 
 Creating a snippet when the library is full returns `409`: 50 snippets for members, 10 for demo guests ([0013](./adr/0013-snippet-cap-of-50-for-members-and-10-for-guests.md)). Archived snippets count toward it ([0056](./adr/0056-archive-snippets-with-an-archivedat-column.md)). Deleted ones don't, so deleting makes room straight away ([0067](./adr/0067-recently-deleted-a-30-day-trash-emptied-when-the-library-loads.md)). Restoring one adds it back, so a restore is also `409` while the library is full, and takes the same lock as a create. The count and the insert run in one transaction behind a per-user advisory lock, so parallel creates (from an MCP client, say) can't slip past it ([0025](./adr/0025-serialize-snippet-creates-per-user-with-an-advisory-lock.md)). Folders work the same way, with the same numbers ([0014](./adr/0014-validate-request-bodies-with-zod.md)), and MCP tokens stop at 10. Both take the same kind of lock, each with its own key prefix (`src/lib/create-lock.ts`), so a user's folder creates never wait on their snippet ones. Field limits (200-character titles, 20,000 characters of code, and so on) are listed in 0014 and kept in `src/lib/field-limits.ts`, which the UI imports too.
@@ -173,7 +178,7 @@ Tags lose their repeats in the same step. The schema runs `uniqueTags` (`src/lib
 
 ### Errors
 
-Every error from Snippr's own handlers is `{ error: string }` with a status code: the status is for programs, the message is for people and is shown as is ([0017](./adr/0017-one-error-shape-shown-inline.md)). Each handler except NextAuth's is wrapped in `withErrors` (`src/lib/api-errors.ts`), so anything that throws is logged on the server and answered with `500`, or `502` when the Claude call failed, instead of Next's empty `500`. The exception to the shape is a malformed MCP request: the MCP SDK answers it in JSON-RPC's own error shape (`{ jsonrpc, error: { code, message }, id }`) before any tool runs.
+Every error from Snippr's own handlers is `{ error: string }` with a status code: the status is for programs, the message is for people and is shown as is ([0017](./adr/0017-one-error-shape-shown-inline.md)). Each handler except NextAuth's and the OAuth token endpoint, which has to answer in OAuth's own shape, is wrapped in `withErrors` (`src/lib/api-errors.ts`), so anything that throws is logged on the server and answered with `500`, or `502` when the Claude call failed, instead of Next's empty `500`. The exception to the shape is a malformed MCP request: the MCP SDK answers it in JSON-RPC's own error shape (`{ jsonrpc, error: { code, message }, id }`) before any tool runs.
 
 | Status | Meaning |
 | --- | --- |
@@ -308,7 +313,7 @@ erDiagram
 - `GuestAiDay` counts the AI calls of all demo guests together, one row per UTC day. It isn't linked to any user, so deleting an expired guest can't lower the count ([0046](./adr/0046-a-shared-daily-ceiling-on-demo-ai-calls.md)). Its rows are kept, as a record of demo use.
 - `GuestAiAddressDay` counts demo guests' AI calls per hashed IP and UTC day. Rows from earlier days are deleted whenever a demo starts ([0047](./adr/0047-give-each-address-a-share-of-the-demo-ai-ceiling.md)).
 - `ApiToken` holds the personal access tokens MCP clients sign in with, as a SHA-256 of each token, never the token itself ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)). `lastUsedAt` is when an MCP request last signed in with the token, kept to within an hour, and empty until one has ([0092](./adr/0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md)). The MCP section below explains how it's written.
-- `OAuthConnection`, `OAuthCode`, and `OAuthToken` are for apps that connect through OAuth instead of a pasted token. Nothing in the app uses them yet. See "OAuth connections" below.
+- `OAuthConnection`, `OAuthCode`, and `OAuthToken` are for apps that connect through OAuth instead of a pasted token. The consent page and the token endpoint write them. `/api/mcp` doesn't read them yet. See "OAuth connections" below.
 - `DemoStart` counts demos started per IP and hour. It isn't linked to any user ([0012](./adr/0012-demo-mode-as-expiring-guest-users.md)).
 - `User.email` is stored lowercase ([0010](./adr/0010-store-emails-lowercased.md)). Besides its plain unique index, a second unique index on `lower(email)` makes the database refuse two users whose emails differ only in capital letters, in case a write ever skips the app's lowercasing. Prisma's schema can't describe an index on an expression, so it exists only in the migration `20261116203530_unique_lowercase_email`, with a comment in `schema.prisma` pointing at it. A `test:db` test (`src/lib/email-case.db.test.ts`) checks it ([0060](./adr/0060-refuse-case-only-duplicate-emails-with-a-unique-index-on-lower-email.md)).
 - `Account`, `Session`, and `VerificationToken` are the standard NextAuth adapter tables. `VerificationToken` is unused because there's no email sign-in.
@@ -319,7 +324,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Three pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), and the consent page with Allow and Deny (`/oauth/authorize`). Nothing tells an app that the page exists, and the code it hands out can't be traded for tokens yet. Both arrive with the roadmap's next items.
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Four pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), and the token endpoint (`/api/oauth/token`). Nothing tells an app that any of this exists, and `/api/mcp` doesn't accept the tokens yet. Both arrive with the roadmap's next items.
 
 There are three tables, each below the one before:
 
@@ -329,7 +334,7 @@ There are three tables, each below the one before:
 
 Codes and tokens are stored as SHA-256 hashes, like personal tokens, so a leaked row can't be used to sign in. `resource` is the address a token is good for, which will always be `/api/mcp`'s. The store copies it from the code to its tokens, and from each refresh token to the next pair, so nothing along the way can change it.
 
-**A used secret is kept, not deleted.** `usedAt` records when a code was traded or a refresh token replaced, and the row stays until it expires. For example, an app trades refresh token A for B. If A shows up again, someone else may have a copy. Because A's row is still there with `usedAt` set, Snippr can tell that apart from a made-up token. The token endpoint will answer it by deleting the whole connection. It could also be the app itself, trying again because the reply with B got lost. Snippr can't tell the two apart, so it takes the safe side, and the cost is pressing Allow again.
+**A used secret is kept, not deleted.** `usedAt` records when a code was traded or a refresh token replaced, and the row stays until it expires. For example, an app trades refresh token A for B. If A shows up again, someone else may have a copy. Because A's row is still there with `usedAt` set, Snippr can tell that apart from a made-up token. The token endpoint answers it by deleting the whole connection. It could also be the app itself, trying again because the reply with B got lost. Snippr can't tell the two apart, so it takes the safe side, and the cost is pressing Allow again.
 
 **One trade at a time.** `tradeCode` and `rotateRefreshToken` each run in a transaction that starts by locking the connection's row (`SELECT ... FOR UPDATE`). A second transaction that wants the row waits for the first to finish. So if two requests bring the same refresh token at once, one gets new tokens and the other gets `false`. A disconnect waits its turn too, then deletes whatever the refresh just stored. `oauth-store.db.test.ts` sends 10 trades at once and checks that one wins. It also runs a disconnect against a refresh 40 times, each slightly later than the last, and checks that neither throws and no token is left.
 
@@ -402,6 +407,53 @@ The code lasts 60 seconds. `state` is the app's own value, returned untouched so
 **Coming back after signing in.** The consent page sends you to `/login?returnTo=/oauth/authorize?...`. Anyone can write a link to the login page, so `returnPath` (`src/lib/return-path.ts`) accepts that one path and sends everything else to the dashboard. Without it, `/login?returnTo=https://evil.example` would be an *open redirect*: a link that starts with snippr.dev and ends up somewhere else. If GitHub or Google refuses the sign-in, NextAuth comes back to `/login` without `returnTo`, so a second try leads to the dashboard and you start again from the app.
 
 **Snippr's own address comes from `NEXTAUTH_URL`** (`src/lib/oauth-server.ts`), never from the request. A request says which host it's for in its `Host` header, and a client can write anything there.
+
+#### Trading a code for tokens
+
+The app now has a code in its hands and 60 seconds to use it. It calls the *token endpoint*, `POST /api/oauth/token`, from its own side, not through your browser. Split over lines, and without the encoding:
+
+```text
+grant_type=authorization_code
+&code=...
+&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+&client_id=https://claude.ai/oauth/claude-code-client-metadata
+&redirect_uri=http://localhost:3118/callback
+&resource=https://snippr.dev/api/mcp
+```
+
+and gets back:
+
+```json
+{
+  "access_token": "snippr-access_...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "snippr-refresh_...",
+  "scope": "snippets"
+}
+```
+
+The body is a form, not JSON, because OAuth says so. `expires_in` is in seconds: one hour. Before the hour is up, the app sends `grant_type=refresh_token` with its refresh token and gets an answer of the same shape, with both tokens new. The old refresh token is used up. The 30 days start again with each new one, so an app in use stays connected, and one left alone for a month has to ask you again.
+
+**Nobody is signed in here.** Every other route that touches your library starts from a session or a Bearer token. This one can't, because getting a token is what it's for. The proof is in the body: the code with its verifier, or the refresh token. The user comes from the row that matches, never from the request.
+
+**The verifier proves it's the same app.** This is the second half of PKCE. The app sent `code_challenge` to the consent page, which is the SHA-256 of `code_verifier`. Now it shows the verifier, and `verifierMatches` hashes it and compares. The two values in these examples are a real pair, from appendix B of RFC 7636, the standard that defines PKCE. The unit test uses them, so the check is held to the standard and not only to itself.
+
+**The order of the checks is deliberate** ([0096](./adr/0096-disconnect-on-a-second-use-only-when-the-rest-checks-out.md)). `handleTokenRequest` in `src/lib/oauth-tokens.ts` goes through them like this, and the first failure stops the rest:
+
+1. **The form.** The right content type, nothing sent twice, nothing required missing. Otherwise `invalid_request`. A `grant_type` other than the two above gets `unsupported_grant_type`.
+2. **The match.** The code or refresh token exists, and belongs to this app, with the right return address and verifier. Otherwise `invalid_grant`. A wrong `resource` gets `invalid_target`.
+3. **Used before?** Then the app is disconnected, which deletes every token it has, and the answer is `invalid_grant`. This comes after the match so that someone who finds an old code in a browser history, without its verifier, can't disconnect your app with it.
+4. **Expired?** Also `invalid_grant`, but nothing is deleted.
+5. **The trade.** The store uses the code up and saves the new pair in one transaction. If it says another request got there first, that's a second use too, and step 3 applies.
+
+An app may leave out `redirect_uri` and `resource`, and on a refresh `client_id`, but can't get them wrong. 0096 has the reason for each.
+
+**Errors are in OAuth's shape, not Snippr's.** For example, `{ "error": "invalid_grant", "error_description": "..." }`. The app reads `error` and decides what to do: `invalid_grant` means "ask the user to Allow again". So this route isn't wrapped in `withErrors`, and answers `server_error` by itself if something throws. Every answer has `Cache-Control: no-store`, so that nothing between Snippr and the app keeps a copy of a token.
+
+**A disconnect is logged** as "Disconnected an OAuth app:" with the app's id and the connection's, never a code or token.
+
+`oauth-tokens.test.ts` tests each rule against a fake store. `oauth-tokens.db.test.ts` runs the same function on Postgres, for what a fake can't show: after a second use no token is left, another app of the same user still works, and 5 trades of one code at once give out one pair and leave none working.
 
 ### Recently deleted
 
@@ -688,6 +740,7 @@ src/
 │       ├── auth/[...nextauth]/ NextAuth handler
 │       ├── folders/            Folder CRUD (logic in lib/folders.ts)
 │       ├── mcp/                MCP server, signed in by token (logic in lib/mcp.ts)
+│       ├── oauth/token/        Trades an app's code or refresh token for new tokens (logic in lib/oauth-tokens.ts)
 │       ├── tokens/             Make, list, and revoke MCP tokens (logic in lib/api-tokens.ts)
 │       ├── trash/              Empty Recently deleted (logic in lib/snippets.ts)
 │       └── snippets/
@@ -776,6 +829,7 @@ src/
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses (tested)
 │   ├── oauth-server.ts         The OAuth server's own address, from NEXTAUTH_URL, and its one scope (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
+│   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
 │   ├── rate-limit.ts           Rate-limit windows and decisions, member and guest AI limits, each address's daily share, the guests' daily ceiling (tested)
 │   ├── request-body.ts         Reads a JSON body and checks it against a schema, or returns a 400 (tested)

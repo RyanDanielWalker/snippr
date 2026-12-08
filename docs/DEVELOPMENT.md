@@ -55,7 +55,7 @@ In Vercel, every secret is marked **Sensitive**, which encrypts it so it can't b
 | `npm run typecheck` | TypeScript type check, no output files |
 | `npm test` | Run the test suite once (Vitest) |
 | `npm run test:watch` | Re-run tests as files change |
-| `npm run test:db` | The store, snippet cap race, AI usage counter, foreign key index, row-level security, provider token, email case index, and null character and lone surrogate tests, against a real Postgres. Resets the `snippr_test` database first |
+| `npm run test:db` | The store, OAuth token endpoint, snippet cap race, AI usage counter, foreign key index, row-level security, provider token, email case index, and null character and lone surrogate tests, against a real Postgres. Resets the `snippr_test` database first |
 | `npm run test:e2e` | The end-to-end test in a real browser. Resets the e2e database, builds, and serves on port 3100 first, so it takes a minute or two |
 | `npm run test:e2e:browsers` | The same end-to-end tests in WebKit (Safari's engine), then Firefox, in one run against one build. Not in CI. Run it after changing focus, keyboard handling, or layout |
 | `npm run e2e:db` | Wipe the e2e database and apply every migration. `test:e2e` runs it for you |
@@ -268,7 +268,7 @@ A change is ready to push when:
 - [ ] It works locally, and risky changes have been checked with a production build.
 - [ ] `npm run format:check`, `npm run lint`, `npm run typecheck`, and `npm test` pass. Changes to the dashboard, demo, or API also pass `npm run test:e2e`, changes to focus, keyboard handling, or layout also pass `npm run test:e2e:browsers`, and changes to a store, `ai-usage.ts`, or `schema.prisma` pass `npm run test:db`. CI runs all of them after the push either way.
 - [ ] New API input goes through a schema in `src/lib/schemas.ts` (via `parseBody`), and every record lookup checks ownership.
-- [ ] New Route Handlers take the user from the session (`currentUser()`), never from a token. `/api/mcp` is the one exception ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)).
+- [ ] New Route Handlers take the user from the session (`currentUser()`), never from a token. There are two exceptions: `/api/mcp` takes a Bearer token ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)), and `/api/oauth/token` takes a code or refresh token in its body ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). The second also sends OAuth's error shape, so the `withErrors` line below doesn't apply to it ([0096](./adr/0096-disconnect-on-a-second-use-only-when-the-rest-checks-out.md)).
 - [ ] New Route Handler logic lives in `src/lib` with the database passed in as a store, and has tests for its `401`, `400`, and ownership cases ([0018](./adr/0018-route-handler-logic-in-lib-with-a-store.md)).
 - [ ] New Route Handlers are wrapped in `withErrors`, send errors as `{ error }` through `src/lib/api-errors.ts`, and the interface calls them with `callApi` and shows the message: inline if the user can fix it, a toast if it happened out of sight ([0017](./adr/0017-one-error-shape-shown-inline.md), [0021](./adr/0021-hand-rolled-toasts-for-what-happens-out-of-sight.md)).
 - [ ] Docs are updated if behavior, setup, or architecture changed.
