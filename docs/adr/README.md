@@ -127,5 +127,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0093](./0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md) | Close 1.8 and scope 1.9 to OAuth for MCP clients | Accepted |
 | [0094](./0094-one-oauth-connection-per-allow.md) | One OAuth connection per Allow | Accepted |
 | [0095](./0095-cap-connected-apps-at-20-and-refuse-at-the-limit.md) | Cap connected apps at 20 and refuse at the limit | Accepted |
+| [0096](./0096-disconnect-on-a-second-use-only-when-the-rest-checks-out.md) | Disconnect on a second use only when the rest of the request checks out | Accepted |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
