@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { OAuthTokensSchema } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { TOKEN_PREFIX, hashToken } from "./api-tokens";
+import { ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX } from "./oauth-server";
 import type { StoredCode, StoredToken, Trade } from "./oauth-store";
-import {
-  ACCESS_TOKEN_PREFIX,
-  REFRESH_TOKEN_PREFIX,
-  REUSE_LOG,
-  handleTokenRequest,
-  verifierMatches,
-} from "./oauth-tokens";
+import { REUSE_LOG, handleTokenRequest, verifierMatches } from "./oauth-tokens";
 
 // RFC 7636, appendix B: the standard's own example of a secret and its hash,
 // so the check is held to the standard and not only to itself.

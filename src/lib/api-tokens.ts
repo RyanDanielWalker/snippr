@@ -2,14 +2,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { apiError, unauthorized } from "@/lib/api-errors";
 import type { ApiUser } from "@/lib/auth";
 import { isGuest } from "@/lib/guest";
+import { ACCESS_TOKEN_PREFIX } from "@/lib/oauth-server";
+import type { OAuthStore } from "@/lib/oauth-store";
 import { parseBody } from "@/lib/request-body";
 import { createTokenSchema, deleteByIdSchema } from "@/lib/schemas";
 
 /**
- * Personal access tokens, the way an MCP client signs in (see
- * docs/adr/0024). Like src/lib/snippets.ts, the handlers take the user, the
- * request, and a store, so the rules are tested without a database
- * (docs/adr/0018).
+ * Personal access tokens, and how an MCP client signs in with one (see
+ * docs/adr/0024) or with an OAuth access token (docs/adr/0093), which
+ * src/lib/oauth-tokens.ts hands out. Like src/lib/snippets.ts, the handlers
+ * take the user, the request, and a store, so the rules are tested without a
+ * database (docs/adr/0018).
  *
  * A token is `snippr_` and 32 random bytes. Only its SHA-256 is stored, so
  * the database never holds a token that works. A plain hash is enough
@@ -88,28 +91,87 @@ export function bearerToken(req: Request): string | null {
   return match ? match[1] : null;
 }
 
-/** A request signed in by a token: who it is, and which token it used. */
+/**
+ * A request signed in by a token: who it is, and what to record the use on.
+ * For a personal token that's the token itself. An OAuth access token is
+ * gone within the hour, so there it's the connection it belongs to.
+ */
 export type TokenSignIn = {
   user: NonNullable<ApiUser>;
-  token: TokenOwner["token"];
+  kind: "personal" | "oauth";
+  used: { id: string; lastUsedAt: Date | null };
+};
+
+export type SignInDeps = {
+  findTokenUser: TokenStore["findUser"];
+  findOAuthToken: OAuthStore["findToken"];
+  /**
+   * The address an OAuth token must have been issued for: this server's. A
+   * function, so a personal token never depends on it being configured.
+   */
+  oauthResource: () => string;
 };
 
 /**
- * Who a request's token signs in as, and which token it is, or null. The
- * token side of `currentUser()` in src/lib/auth.ts.
+ * Who a request's token signs in as, or null. The token side of
+ * `currentUser()` in src/lib/auth.ts. The prefix says which kind it is, so
+ * each request makes one lookup, and a refresh token makes none.
  */
 export async function signInWithToken(
-  findUser: TokenStore["findUser"],
+  deps: SignInDeps,
   req: Request,
+  now: Date,
 ): Promise<TokenSignIn | null> {
   const token = bearerToken(req);
-  if (!token?.startsWith(TOKEN_PREFIX)) return null;
+  if (token?.startsWith(TOKEN_PREFIX)) return signInPersonal(deps, token);
+  if (token?.startsWith(ACCESS_TOKEN_PREFIX)) {
+    return signInOAuth(deps, token, now);
+  }
+  return null;
+}
 
-  const owner = await findUser(hashToken(token));
+async function signInPersonal(
+  deps: SignInDeps,
+  token: string,
+): Promise<TokenSignIn | null> {
+  const owner = await deps.findTokenUser(hashToken(token));
   // Guests can't make tokens. Refusing one anyway means a guest's token,
   // however it came to exist, never outlives the guest's 24 hours.
   if (!owner || isGuest(owner)) return null;
-  return { user: { id: owner.id, isGuest: false }, token: owner.token };
+  return {
+    user: { id: owner.id, isGuest: false },
+    kind: "personal",
+    used: owner.token,
+  };
+}
+
+/**
+ * An access token an app got from the token endpoint (docs/adr/0093).
+ * Disconnecting the app deletes its tokens, so one that's found belongs to a
+ * connection that still stands.
+ */
+async function signInOAuth(
+  deps: SignInDeps,
+  token: string,
+  now: Date,
+): Promise<TokenSignIn | null> {
+  const found = await deps.findOAuthToken(hashToken(token));
+  if (
+    !found ||
+    found.kind !== "ACCESS" ||
+    found.expiresAt <= now ||
+    found.resource !== deps.oauthResource() ||
+    // The consent page refuses guests. Refused here too, as above.
+    isGuest(found.connection.user)
+  ) {
+    return null;
+  }
+  const { id, userId, lastUsedAt } = found.connection;
+  return {
+    user: { id: userId, isGuest: false },
+    kind: "oauth",
+    used: { id, lastUsedAt },
+  };
 }
 
 function tokenNotFound() {

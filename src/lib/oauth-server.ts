@@ -8,6 +8,11 @@ export const OAUTH_SCOPE = "snippets";
 
 export const AUTHORIZE_PATH = "/oauth/authorize";
 
+// Personal tokens start with `snippr_`, and anything can follow. The hyphen
+// is what keeps the three kinds apart, so a leaked token says what it is.
+export const ACCESS_TOKEN_PREFIX = "snippr-access_";
+export const REFRESH_TOKEN_PREFIX = "snippr-refresh_";
+
 export type OAuthServer = {
   /** Who hands out the codes and tokens, like `https://snippr.dev`. */
   issuer: string;

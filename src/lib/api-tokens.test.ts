@@ -9,9 +9,11 @@ import {
   hashToken,
   listTokens,
   signInWithToken,
+  type SignInDeps,
   type TokenStore,
   type TokenSummary,
 } from "./api-tokens";
+import type { StoredToken as OAuthToken } from "./oauth-store";
 
 const me = { id: "user-me", isGuest: false };
 const guest = { id: "user-guest", isGuest: true };
@@ -165,34 +167,142 @@ describe("bearerToken", () => {
   });
 });
 
+const RESOURCE = "https://snippr.dev/api/mcp";
+
+/** Signs in with a header, with no OAuth tokens unless some are passed. */
+function signIn(
+  store: Pick<TokenStore, "findUser">,
+  authorization: string,
+  oauth: Partial<SignInDeps> = {},
+) {
+  return signInWithToken(
+    {
+      findTokenUser: store.findUser,
+      findOAuthToken: async () => null,
+      oauthResource: () => RESOURCE,
+      ...oauth,
+    },
+    withAuth(authorization),
+    at,
+  );
+}
+
 describe("signInWithToken", () => {
   it("finds the token's owner, and which token it is", async () => {
     const store = fakeStore();
-    expect(
-      await signInWithToken(store.findUser, withAuth("Bearer snippr_mine")),
-    ).toEqual({ user: me, token: { id: "token-mine", lastUsedAt: null } });
+    expect(await signIn(store, "Bearer snippr_mine")).toEqual({
+      user: me,
+      kind: "personal",
+      used: { id: "token-mine", lastUsedAt: null },
+    });
   });
 
   it("is null for an unknown token", async () => {
     const store = fakeStore();
-    expect(
-      await signInWithToken(store.findUser, withAuth("Bearer snippr_nope")),
-    ).toBeNull();
+    expect(await signIn(store, "Bearer snippr_nope")).toBeNull();
   });
 
   it("doesn't look up something that isn't a Snippr token", async () => {
     const store = fakeStore();
-    expect(
-      await signInWithToken(store.findUser, withAuth("Bearer ghp_abc")),
-    ).toBeNull();
+    expect(await signIn(store, "Bearer ghp_abc")).toBeNull();
     expect(store.findUser).not.toHaveBeenCalled();
   });
 
   it("refuses a guest's token", async () => {
     const store = fakeStore();
+    expect(await signIn(store, "Bearer snippr_guest")).toBeNull();
+  });
+
+  it("needs nothing from OAuth for a personal token", async () => {
+    const oauth = {
+      findOAuthToken: vi.fn(async () => null),
+      oauthResource: () => {
+        throw new Error("NEXTAUTH_URL is not set");
+      },
+    };
     expect(
-      await signInWithToken(store.findUser, withAuth("Bearer snippr_guest")),
-    ).toBeNull();
+      await signIn(fakeStore(), "Bearer snippr_mine", oauth),
+    ).not.toBeNull();
+    expect(oauth.findOAuthToken).not.toHaveBeenCalled();
+  });
+});
+
+describe("signInWithToken, with an OAuth access token", () => {
+  const ACCESS = "snippr-access_mine";
+
+  /** Signs in with ACCESS, stored as a good token with some changes. */
+  async function signInOAuth(
+    changes: Partial<OAuthToken> = {},
+    { token = ACCESS, guestExpiresAt = null as Date | null } = {},
+  ) {
+    const store = fakeStore();
+    const stored: OAuthToken = {
+      id: "access-row",
+      kind: "ACCESS",
+      resource: RESOURCE,
+      expiresAt: new Date(at.getTime() + 1),
+      usedAt: null,
+      connection: {
+        id: "connection-mine",
+        userId: "user-me",
+        clientId: "https://claude.ai/oauth/test-client",
+        scope: "snippets",
+        lastUsedAt: at,
+        user: { guestExpiresAt },
+      },
+      ...changes,
+    };
+    const findOAuthToken = vi.fn(async (hash: string) =>
+      hash === hashToken(ACCESS) ? stored : null,
+    );
+    const result = await signIn(store, `Bearer ${token}`, { findOAuthToken });
+    return { result, store, findOAuthToken };
+  }
+
+  it("finds the user who allowed the app, and its connection", async () => {
+    const { result, store } = await signInOAuth();
+    expect(result).toEqual({
+      user: me,
+      kind: "oauth",
+      used: { id: "connection-mine", lastUsedAt: at },
+    });
+    expect(store.findUser).not.toHaveBeenCalled();
+  });
+
+  it("is null for one that isn't stored, like after a disconnect", async () => {
+    const { result } = await signInOAuth({}, { token: "snippr-access_gone" });
+    expect(result).toBeNull();
+  });
+
+  it("refuses one at the moment it expires", async () => {
+    expect((await signInOAuth({ expiresAt: at })).result).toBeNull();
+  });
+
+  it("refuses one issued for another address", async () => {
+    for (const resource of [
+      "https://other.example/api/mcp",
+      "https://snippr.dev",
+      `${RESOURCE}/`,
+    ]) {
+      expect((await signInOAuth({ resource })).result).toBeNull();
+    }
+  });
+
+  it("refuses a guest's", async () => {
+    const { result } = await signInOAuth({}, { guestExpiresAt: at });
+    expect(result).toBeNull();
+  });
+
+  it("refuses a refresh token, without looking it up", async () => {
+    const { result, findOAuthToken } = await signInOAuth(
+      {},
+      { token: "snippr-refresh_mine" },
+    );
+    expect(result).toBeNull();
+    expect(findOAuthToken).not.toHaveBeenCalled();
+
+    // And by its row, should one ever carry the wrong prefix.
+    expect((await signInOAuth({ kind: "REFRESH" })).result).toBeNull();
   });
 });
 
@@ -280,9 +390,11 @@ describe("createToken", () => {
     );
 
     // And the new token signs in as its owner, never used yet.
-    expect(
-      await signInWithToken(store.findUser, withAuth(`Bearer ${body.token}`)),
-    ).toEqual({ user: me, token: { id: body.id, lastUsedAt: null } });
+    expect(await signIn(store, `Bearer ${body.token}`)).toEqual({
+      user: me,
+      kind: "personal",
+      used: { id: body.id, lastUsedAt: null },
+    });
   });
 });
 
@@ -317,8 +429,6 @@ describe("deleteToken", () => {
     const store = fakeStore();
     const res = await deleteToken(store, me, request({ id: "token-mine" }));
     expect(res.status).toBe(200);
-    expect(
-      await signInWithToken(store.findUser, withAuth("Bearer snippr_mine")),
-    ).toBeNull();
+    expect(await signIn(store, "Bearer snippr_mine")).toBeNull();
   });
 });

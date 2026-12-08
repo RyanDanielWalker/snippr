@@ -6,31 +6,35 @@ import { apiError, unexpectedError } from "@/lib/api-errors";
 import { errorMessage } from "@/lib/api-client";
 import {
   signInWithToken,
+  type SignInDeps,
   type TokenSignIn,
   type TokenStore,
 } from "@/lib/api-tokens";
 import type { ApiUser } from "@/lib/auth";
 import { searchSnippets, type AiSearchDeps } from "@/lib/ai-search";
 import { LANGUAGES } from "@/lib/field-limits";
+import type { OAuthStore } from "@/lib/oauth-store";
 import { createSnippet, getSnippet, type SnippetStore } from "@/lib/snippets";
 import { shouldRecordUse } from "@/lib/token-last-used";
 
 /**
  * The MCP server at `/api/mcp` (see docs/adr/0024), minus Next and Prisma.
  *
- * Stateless: every request is signed in by its token, gets a fresh server,
+ * Stateless: every request is signed in by its token, either a personal one
+ * or an app's OAuth access token (docs/adr/0093), gets a fresh server,
  * and is answered as plain JSON, so nothing has to live between requests
  * on Vercel. The tools call the same functions the Route Handlers do and
  * turn their `Response` into a tool result, so the rules (ownership, the
  * cap, the rate limit, the field limits) are the API's, not copies.
  */
 
-export type McpDeps = {
+export type McpDeps = SignInDeps & {
   snippets: SnippetStore;
   search: AiSearchDeps;
-  findTokenUser: TokenStore["findUser"];
-  /** Saves when a token was last used (docs/adr/0092). */
+  /** Saves when a personal token was last used (docs/adr/0092). */
   recordTokenUse: TokenStore["recordUse"];
+  /** The same for an app connected through OAuth. */
+  recordConnectionUse: OAuthStore["recordUse"];
   /**
    * Runs work once the response has been sent, so the client never waits
    * on it. `after` from next/server in the route; tests pass their own.
@@ -50,7 +54,8 @@ export async function handleMcpRequest(
   deps: McpDeps,
   req: Request,
 ): Promise<Response> {
-  const signIn = await signInWithToken(deps.findTokenUser, req);
+  const now = (deps.now ?? (() => new Date()))();
+  const signIn = await signInWithToken(deps, req, now);
   if (!signIn) {
     return apiError(
       401,
@@ -59,7 +64,7 @@ export async function handleMcpRequest(
     );
   }
   const { user } = signIn;
-  recordUseLater(deps, signIn);
+  recordUseLater(deps, signIn, now);
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -70,17 +75,23 @@ export async function handleMcpRequest(
 }
 
 /**
- * Saves the token's last use after the response, at most once an hour
- * (shouldRecordUse). It counts as a use whatever the request asked for,
- * since the token signed in. A failed write is logged and goes no further:
- * a date a little behind matters less than a tool call that failed.
+ * Saves the last use of the token, or of the app's connection, after the
+ * response and at most once an hour (shouldRecordUse). It counts as a use
+ * whatever the request asked for, since the token signed in. A failed write
+ * is logged and goes no further: a date a little behind matters less than a
+ * tool call that failed.
  */
-function recordUseLater(deps: McpDeps, { user, token }: TokenSignIn) {
-  const now = (deps.now ?? (() => new Date()))();
-  if (!shouldRecordUse(token.lastUsedAt, now)) return;
+function recordUseLater(
+  deps: McpDeps,
+  { user, kind, used }: TokenSignIn,
+  now: Date,
+) {
+  if (!shouldRecordUse(used.lastUsedAt, now)) return;
+  const record =
+    kind === "oauth" ? deps.recordConnectionUse : deps.recordTokenUse;
   deps.afterResponse(async () => {
     try {
-      await deps.recordTokenUse(token.id, user.id, now);
+      await record(used.id, user.id, now);
     } catch (err) {
       (deps.log ?? console.error)("Couldn't record a token's use:", err);
     }

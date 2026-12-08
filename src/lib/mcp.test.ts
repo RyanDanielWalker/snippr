@@ -6,6 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AskClaude } from "./ai";
 import { hashToken, type TokenOwner, type TokenStore } from "./api-tokens";
 import { handleMcpRequest, type McpDeps } from "./mcp";
+import type { OAuthStore, StoredToken } from "./oauth-store";
 import type { IncrementUsage } from "./rate-limit";
 import type { SnippetStore } from "./snippets";
 import { SNIPPET_CAPS } from "./snippet-cap";
@@ -63,6 +64,35 @@ const TOKENS: Record<string, TokenOwner> = {
     id: "token-guest",
     lastUsedAt: null,
   }),
+};
+
+const RESOURCE = "http://localhost/api/mcp";
+
+/** An app's access token for user-me, good for another minute. */
+const accessToken = (
+  connectionId: string,
+  lastUsedAt: Date | null,
+  expiresAt = minutesAgo(-1),
+): StoredToken => ({
+  id: `access-${connectionId}`,
+  kind: "ACCESS",
+  resource: RESOURCE,
+  expiresAt,
+  usedAt: null,
+  connection: {
+    id: connectionId,
+    userId: "user-me",
+    clientId: "https://claude.ai/oauth/test-client",
+    scope: "snippets",
+    lastUsedAt,
+    user: { guestExpiresAt: null },
+  },
+});
+
+const OAUTH_TOKENS: Record<string, StoredToken> = {
+  [hashToken("snippr-access_mine")]: accessToken("app-mine", null),
+  [hashToken("snippr-access_recent")]: accessToken("app-recent", minutesAgo(9)),
+  [hashToken("snippr-access_old")]: accessToken("app-old", null, now),
 };
 
 function fakeDeps(extra: Snippet[] = []) {
@@ -135,6 +165,9 @@ function fakeDeps(extra: Snippet[] = []) {
     },
     findTokenUser: vi.fn(async (hash: string) => TOKENS[hash] ?? null),
     recordTokenUse: vi.fn<TokenStore["recordUse"]>(async () => {}),
+    findOAuthToken: vi.fn(async (hash: string) => OAUTH_TOKENS[hash] ?? null),
+    oauthResource: () => RESOURCE,
+    recordConnectionUse: vi.fn<OAuthStore["recordUse"]>(async () => {}),
     afterResponse: vi.fn((work: () => Promise<void>) => {
       afterWork.push(work);
     }),
@@ -220,6 +253,27 @@ describe("signing in", () => {
     ]);
   });
 
+  it("signs an app in as the user who allowed it", async () => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps, "snippr-access_mine");
+    const mine = await call(client, "get_snippet", { id: "snippet-mine" });
+    expect(text(mine)).toContain("Debounce");
+    const theirs = await call(client, "get_snippet", { id: "snippet-theirs" });
+    expect(theirs.isError).toBe(true);
+    expect(text(theirs)).not.toContain("Their secret");
+  });
+
+  it("is 401 for an app's expired token, so the app refreshes", async () => {
+    const { deps } = fakeDeps();
+    const res = await handleMcpRequest(
+      deps,
+      mcpPost("Bearer snippr-access_old"),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toMatch(/^Bearer/);
+    expect(deps.afterResponse).not.toHaveBeenCalled();
+  });
+
   // The version is written by hand in package.json and in mcp.ts (ADR
   // 0041). This keeps a later bump from changing one and missing the other.
   it("reports the same version as package.json", async () => {
@@ -280,6 +334,22 @@ describe("recording a token's use", () => {
       "Couldn't record a token's use:",
       expect.any(Error),
     );
+  });
+
+  it("records an app's use on its connection, by the same rules", async () => {
+    const { deps, afterWork } = fakeDeps();
+    await handleMcpRequest(deps, mcpPost("Bearer snippr-access_recent"));
+    expect(afterWork).toHaveLength(0);
+
+    await handleMcpRequest(deps, mcpPost("Bearer snippr-access_mine"));
+    expect(deps.recordConnectionUse).not.toHaveBeenCalled();
+    await afterWork[0]();
+    expect(deps.recordConnectionUse).toHaveBeenCalledExactlyOnceWith(
+      "app-mine",
+      "user-me",
+      now,
+    );
+    expect(deps.recordTokenUse).not.toHaveBeenCalled();
   });
 
   it("records nothing for a token that doesn't sign in", async () => {

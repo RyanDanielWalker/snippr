@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { hashToken } from "@/lib/api-tokens";
+import { ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX } from "@/lib/oauth-server";
 import type {
   OAuthStore,
   StoredCode,
@@ -18,11 +19,6 @@ import type {
  * and the secret behind it, or the refresh token. The user comes from the
  * row that matches.
  */
-
-// Personal tokens start with `snippr_`, and anything can follow. The hyphen
-// is what keeps the three kinds apart, so a leaked token says what it is.
-export const ACCESS_TOKEN_PREFIX = "snippr-access_";
-export const REFRESH_TOKEN_PREFIX = "snippr-refresh_";
 
 export const ACCESS_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
 export const REFRESH_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;

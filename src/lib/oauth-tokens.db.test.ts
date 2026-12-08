@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hashToken } from "@/lib/api-tokens";
+import { hashToken, signInWithToken } from "@/lib/api-tokens";
 import { oauthStore } from "@/lib/oauth-store";
 import { handleTokenRequest } from "@/lib/oauth-tokens";
 import { prisma } from "@/lib/prisma";
+import { tokenStore } from "@/lib/token-store";
 
 // The token endpoint's rules on the real store (`npm run test:db`). The unit
 // tests check each rule against a fake. These check what only Postgres can
@@ -11,6 +12,7 @@ import { prisma } from "@/lib/prisma";
 
 const VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CLIENT_ID = "https://client.example/metadata.json";
+const RESOURCE = "https://snippr.example/api/mcp";
 const NOW = new Date(Date.UTC(2026, 11, 8, 9, 0));
 
 let userId: string;
@@ -38,7 +40,7 @@ function allow(code: string) {
           codeHash: hashToken(code),
           codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
           redirectUri: "https://client.example/callback",
-          resource: "https://snippr.example/api/mcp",
+          resource: RESOURCE,
           expiresAt: new Date(NOW.getTime() + 60_000),
         },
       },
@@ -64,18 +66,38 @@ const trade = (code: string) =>
 const refresh = (token: string) =>
   send({ grant_type: "refresh_token", refresh_token: token });
 
+/** What /api/mcp does with a token. */
+const signIn = (token: string) =>
+  signInWithToken(
+    {
+      findTokenUser: tokenStore.findUser,
+      findOAuthToken: oauthStore.findToken,
+      oauthResource: () => RESOURCE,
+    },
+    new Request(RESOURCE, { headers: { Authorization: `Bearer ${token}` } }),
+    NOW,
+  );
+
 describe("the token endpoint", () => {
-  it("trades a code, refreshes, and stores tokens that can be looked up", async () => {
-    await allow("code");
+  it("gives out access tokens that sign in until the app is disconnected", async () => {
+    const { id } = await allow("code");
     const first = await trade("code");
     expect(first.status).toBe(200);
     const second = await refresh(first.body.refresh_token);
     expect(second.status).toBe(200);
 
-    const access = await oauthStore.findToken(
-      hashToken(second.body.access_token),
-    );
-    expect(access).toMatchObject({ kind: "ACCESS", connection: { userId } });
+    const signedIn = {
+      user: { id: userId, isGuest: false },
+      kind: "oauth",
+      used: { id, lastUsedAt: null },
+    };
+    // The first one keeps working until its hour is up (docs/adr/0096).
+    expect(await signIn(first.body.access_token)).toEqual(signedIn);
+    expect(await signIn(second.body.access_token)).toEqual(signedIn);
+    expect(await signIn(second.body.refresh_token)).toBeNull();
+
+    await oauthStore.disconnect(id, userId);
+    expect(await signIn(second.body.access_token)).toBeNull();
   });
 
   it("ends every token when an old refresh token comes back, and only that app's", async () => {
