@@ -313,7 +313,7 @@ erDiagram
 - `GuestAiDay` counts the AI calls of all demo guests together, one row per UTC day. It isn't linked to any user, so deleting an expired guest can't lower the count ([0046](./adr/0046-a-shared-daily-ceiling-on-demo-ai-calls.md)). Its rows are kept, as a record of demo use.
 - `GuestAiAddressDay` counts demo guests' AI calls per hashed IP and UTC day. Rows from earlier days are deleted whenever a demo starts ([0047](./adr/0047-give-each-address-a-share-of-the-demo-ai-ceiling.md)).
 - `ApiToken` holds the personal access tokens MCP clients sign in with, as a SHA-256 of each token, never the token itself ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)). `lastUsedAt` is when an MCP request last signed in with the token, kept to within an hour, and empty until one has ([0092](./adr/0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md)). The MCP section below explains how it's written.
-- `OAuthConnection`, `OAuthCode`, and `OAuthToken` are for apps that connect through OAuth instead of a pasted token. The consent page and the token endpoint write them. `/api/mcp` doesn't read them yet. See "OAuth connections" below.
+- `OAuthConnection`, `OAuthCode`, and `OAuthToken` are for apps that connect through OAuth instead of a pasted token. The consent page and the token endpoint write them, and `/api/mcp` signs apps in with them. See "OAuth connections" below.
 - `DemoStart` counts demos started per IP and hour. It isn't linked to any user ([0012](./adr/0012-demo-mode-as-expiring-guest-users.md)).
 - `User.email` is stored lowercase ([0010](./adr/0010-store-emails-lowercased.md)). Besides its plain unique index, a second unique index on `lower(email)` makes the database refuse two users whose emails differ only in capital letters, in case a write ever skips the app's lowercasing. Prisma's schema can't describe an index on an expression, so it exists only in the migration `20261116203530_unique_lowercase_email`, with a comment in `schema.prisma` pointing at it. A `test:db` test (`src/lib/email-case.db.test.ts`) checks it ([0060](./adr/0060-refuse-case-only-duplicate-emails-with-a-unique-index-on-lower-email.md)).
 - `Account`, `Session`, and `VerificationToken` are the standard NextAuth adapter tables. `VerificationToken` is unused because there's no email sign-in.
@@ -324,7 +324,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Four pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), and the token endpoint (`/api/oauth/token`). Nothing tells an app that any of this exists, and `/api/mcp` doesn't accept the tokens yet. Both arrive with the roadmap's next items.
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Five pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), and `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"). Nothing tells an app that any of this exists yet, and the Connect page doesn't list connected apps. Both arrive with the roadmap's next items.
 
 There are three tables, each below the one before:
 
@@ -640,12 +640,32 @@ Browsers mark these keys in two ways, and `isImeKey` checks both. Chrome and Fir
 | `get_snippet` | One snippet by id, only the caller's | the `403` for anyone else's |
 | `save_snippet` | Creates a snippet, with the field limits, folder check, and cap | `POST /api/snippets` |
 
-1. The client sends `Authorization: Bearer snippr_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, or a guest's means `401` with `WWW-Authenticate: Bearer`, before any MCP code runs. The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step.
+1. The client sends `Authorization: Bearer snippr_...`, or an app connected through OAuth sends `Bearer snippr-access_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, or a guest's means `401` with `WWW-Authenticate: Bearer`, before any MCP code runs. The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step. For an app, those are its connection's.
 2. If the token has never been used, or its last use is more than an hour old, the request records the use (`shouldRecordUse` in `src/lib/token-last-used.ts`). The write happens after the response has gone out, so the client never waits on it. Details below.
 3. `handleMcpRequest` (`src/lib/mcp.ts`) builds a fresh server for that user and answers the JSON-RPC request as plain JSON. Nothing is kept between requests, so it works on Vercel's functions. `GET` and `DELETE` get Next's `405`.
 4. `search_snippets` and `save_snippet` each build a `Request` for the same function the Route Handler calls. `get_snippet` calls `getSnippet` directly; it has no Route Handler, since the interface already has every snippet. Each tool turns the `Response` back into a tool result. An error's `{ error }` message becomes the tool's error text, and a tool that throws gets the same message the API would send ("Something broke" or "Claude didn't answer"), never the exception's.
 
 Tokens are made and revoked on `/connect`, through `/api/tokens`, which only accepts a browser session. A token is `snippr_` and 32 random bytes, shown once; up to 10 per user; demo guests can't make any. The Connect page also shows what to paste into Claude Code and Cursor (`src/lib/mcp-config.ts`). Each token's line says when it was made and when it was last used, such as "Made Dec 1, 2026 · Last used Dec 5, 2026", or "Never used" for one no client has signed in with yet. A token nobody has used in months stands out, so it's easy to spot and revoke.
+
+### Two kinds of token
+
+A client can sign in with a *personal token*, which you made and pasted, or an *access token*, which an app got after you pressed Allow ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). After sign-in they're the same: the same user, the same three tools, the same limits. The difference is in what's checked.
+
+| | Personal token | OAuth access token |
+| --- | --- | --- |
+| Starts with | `snippr_` | `snippr-access_` |
+| Looked up in | `ApiToken` | `OAuthToken`, with its connection |
+| Stops working | When you revoke it | After an hour, or when the app is disconnected |
+| Also checked | | It's an access token, and it was issued for this address |
+| Last use goes on | The token | The connection, since the token is gone within the hour |
+
+**The prefix decides which table to look in,** so every request still makes one lookup. A refresh token (`snippr-refresh_`) makes none. It's only good at the token endpoint, and here it's refused like any other unknown text.
+
+**"Issued for this address" is the *audience* check.** The MCP spec requires it. Each token is stored with the address it was made for, its `resource`, and `/api/mcp` accepts only its own. For example, suppose Snippr later added a second server at `/api/other` with tokens in the same table. A token you allowed for that one would be refused here, even though it's real and unexpired. Today every token is for `/api/mcp`, so the check never fails in practice. It's there so that adding something later can't quietly widen what an old token opens.
+
+**There's no separate check that the app is still connected.** Disconnecting deletes the connection's tokens with it, so the lookup finds nothing, and the next request gets a `401`.
+
+`/api/mcp`'s own address comes from `NEXTAUTH_URL`, and it's read only for an access token. If that variable were ever missing, personal tokens would go on working.
 
 ### Recording a token's last use
 
@@ -655,7 +675,7 @@ Each token's `lastUsedAt` column says when an MCP request last signed in with it
 
 **The write runs after the response.** `after` from `next/server` takes a function and runs it once the response has been sent. On Vercel it keeps the function's process alive until that work finishes (Vercel calls this `waitUntil`), and under `next start` the Node server simply runs it. For example, a `tools/list` request gets its tool list back first, and the `UPDATE` follows a few milliseconds later. `handleMcpRequest` doesn't import `after` itself. It takes it as `afterResponse` in its dependencies, along with the write as `recordTokenUse`, and the route passes in the real ones (`src/app/api/mcp/route.ts`). That keeps `src/lib/mcp.ts` free of Next, so the unit tests can hand it a function that holds the work and run it when they choose. That's how `mcp.test.ts` checks that the response came back before anything was written.
 
-A request records a use whatever it asked for, even a tool call that fails, since the token did sign in. A refused token records nothing. If the write fails, the error is logged ("Couldn't record a token's use") and the request has already succeeded: a date a little behind matters less than a failed tool call. The write, `tokenStore.recordUse`, matches on the token's id and its owner's id, both from the lookup and never from anything the client sends. It uses `updateMany` rather than `update`, so a token revoked between the lookup and the write matches no row instead of throwing.
+A request records a use whatever it asked for, even a tool call that fails, since the token did sign in. A refused token records nothing. An app's use is recorded by the same rules, on its connection, through `oauthStore.recordUse`. If the write fails, the error is logged ("Couldn't record a token's use") and the request has already succeeded: a date a little behind matters less than a failed tool call. The write, `tokenStore.recordUse`, matches on the token's id and its owner's id, both from the lookup and never from anything the client sends. It uses `updateMany` rather than `update`, so a token revoked between the lookup and the write matches no row instead of throwing.
 
 `e2e/connect.spec.ts` checks the whole path: a new token says "Never used", a request to `/api/mcp` with it, then a reload shows "Last used" with today's date. The write lands after the response, so the check reloads and retries for up to 10 seconds.
 
@@ -789,7 +809,7 @@ src/
 │   ├── accessible-names.ts     unnamedControls: fields and buttons with no name in rendered HTML; controlsInsideControls: a control inside another (tested)
 │   ├── ai-usage.ts             Atomic AI usage counters: per user, per guest address and day, all guests per day (SQL, tested against Postgres)
 │   ├── api-client.ts           callApi: how components call the API and read its errors (tested)
-│   ├── api-tokens.ts           MCP tokens: make, hash, revoke, sign in by Bearer header and say which token signed in (tested)
+│   ├── api-tokens.ts           MCP tokens: make, hash, revoke; sign in by Bearer header with a personal or OAuth access token, and say which signed in (tested)
 │   ├── api-errors.ts           The error shape, 401 and 429 responses, the withErrors wrapper (tested)
 │   ├── auth.ts                 NextAuth config, verified-email check, currentUser()
 │   ├── card-drop.ts            What dropping a card on a folder, Unorganized, or Archive does; the Move menu's places; what a screen reader hears during a drag (tested)
@@ -827,7 +847,7 @@ src/
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
 │   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit (tested)
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses (tested)
-│   ├── oauth-server.ts         The OAuth server's own address, from NEXTAUTH_URL, and its one scope (tested)
+│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, its one scope, and its tokens' prefixes (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
@@ -852,7 +872,7 @@ src/
 │   ├── shortcuts.ts            Which key press is which shortcut, when typing or a dialog blocks it, and ⌘ or Ctrl (tested)
 │   ├── things-to-try.ts        The demo checklist's items and its cookie: read, tick, close, write (tested)
 │   ├── theme-tokens.ts         The default theme's colors for the generated images (tested: match globals.css, WCAG AA in every theme, no palette classes)
-│   ├── token-last-used.ts      Whether an MCP request should record its token's use: never used, or over an hour ago (tested)
+│   ├── token-last-used.ts      Whether an MCP request should record its token's or app's use: never used, or over an hour ago (tested)
 │   ├── token-store.ts          Database side of api-tokens.ts, including the last-used write (tested against Postgres)
 │   ├── toasts.ts               Toast queue: limit, duplicates (never merging one with a button), how long each stays (tested); TOAST_ROOM and TOAST_ROOM_EDGE, the room phone dialogs and the edit form leave for toasts
 │   ├── trash.ts                Recently deleted's 30 days, its limit, and a card's countdown (tested)
