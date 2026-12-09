@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-08 (after ADR 0096). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-09 (after ADR 0096). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -17,7 +17,7 @@ flowchart LR
 
     subgraph Vercel["Vercel: snippr.dev"]
         Pages["Server Components<br/>/, /login, /dashboard, /connect, /oauth/authorize<br/>+ Server Actions: start the demo, answer an app"]
-        API["Route Handlers<br/>/api/snippets, /api/folders, /api/tokens, /api/trash,<br/>/api/snippets/search, /api/snippets/describe"]
+        API["Route Handlers<br/>/api/snippets, /api/folders, /api/tokens, /api/connections,<br/>/api/trash, /api/snippets/search, /api/snippets/describe"]
         MCP["MCP server<br/>/api/mcp"]
         Token["OAuth token endpoint<br/>/api/oauth/token"]
         Auth["NextAuth<br/>/api/auth/*"]
@@ -81,7 +81,7 @@ dnd-kit doesn't watch a card it calls `disabled`: it hands back no `listeners` f
 
 A folder's `⋯` in the sidebar opens the same kind of list, with Rename and Delete (`src/components/FolderMenu.tsx`). Opening it puts focus on Rename, Down moves to Delete, and Escape closes it, also in the phone drawer, where Escape would otherwise close the drawer. Delete takes two presses. The first arms it: the button turns into "Confirm delete", with a note above it saying what happens to the folder's snippets. The second deletes, and focus goes back to `⋯` until the folder leaves the list, then to the folder that took its place. Each press of `⋯` disarms Delete, so a menu closed after the first press opens with a plain Delete again. Until 1.6.1 this menu had its own code for closing, and none of the keys; moving it onto the hook gave it the same keyboard behavior as Move and Theme.
 
-Four buttons ask for two presses like this, because what they do can't be undone: a folder's Delete, Delete forever, Empty, and revoking a token. The first press *arms* the button, changing its label to something like "Confirm delete", and only the second acts. They share one hook, `useConfirmPress` (`src/components/useConfirmPress.ts`), with its rules in `confirmPress` (`src/lib/confirm-press.ts`, tested with fake timers) ([0089](./adr/0089-one-press-twice-to-confirm-hook-with-no-timer-on-a-folders-delete.md)). Delete forever, Empty, and Revoke go back to their first label after 3 seconds without a second press. For example, press Empty, wait, and it says Empty again, so a stray press later can't empty anything. A folder's Delete has no timer, because its armed state shows the note about the folder's snippets, which takes longer than 3 seconds to read. Pressing `⋯` disarms it instead. A confirming press leaves the button armed while the work runs, and a failure disarms it.
+Five buttons ask for two presses like this, because what they do can't be undone: a folder's Delete, Delete forever, Empty, revoking a token, and disconnecting an app. The first press *arms* the button, changing its label to something like "Confirm delete", and only the second acts. They share one hook, `useConfirmPress` (`src/components/useConfirmPress.ts`), with its rules in `confirmPress` (`src/lib/confirm-press.ts`, tested with fake timers) ([0089](./adr/0089-one-press-twice-to-confirm-hook-with-no-timer-on-a-folders-delete.md)). Delete forever, Empty, Revoke, and Disconnect go back to their first label after 3 seconds without a second press. For example, press Empty, wait, and it says Empty again, so a stray press later can't empty anything. A folder's Delete has no timer, because its armed state shows the note about the folder's snippets, which takes longer than 3 seconds to read. Pressing `⋯` disarms it instead. A confirming press leaves the button armed while the work runs, and a failure disarms it.
 
 A screen reader also hears what's happening during a mouse drag. dnd-kit's default lines read out the dragged item's id, and a card's id is its database id ("Picked up draggable item cm2…"). `dragAnnouncements` in `src/lib/card-drop.ts` replaces them with the snippet's title and the row's name: "Picked up Debounce.", "Over Shell.", "Dropped Debounce on Shell." Whether the move worked is left to the toast.
 
@@ -324,7 +324,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Five pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), and `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"). Nothing tells an app that any of this exists yet, and the Connect page doesn't list connected apps. Both arrive with the roadmap's next items.
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Six pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"), and the Connect page's list of connected apps with Disconnect. Nothing tells an app that any of this exists yet. That arrives with the roadmap's next item.
 
 There are three tables, each below the one before:
 
@@ -454,6 +454,27 @@ An app may leave out `redirect_uri` and `resource`, and on a refresh `client_id`
 **A disconnect is logged** as "Disconnected an OAuth app:" with the app's id and the connection's, never a code or token.
 
 `oauth-tokens.test.ts` tests each rule against a fake store. `oauth-tokens.db.test.ts` runs the same function on Postgres, for what a fake can't show: after a second use no token is left, another app of the same user still works, and 5 trades of one code at once give out one pair and leave none working.
+
+#### Connected apps and Disconnect
+
+The Connect page lists your connected apps under your tokens. Each row has the app's name, as its own document gave it when you pressed Allow, and a line of dates:
+
+```text
+Claude Code
+Connected Dec 1, 2026 · Last used Dec 9, 2026      [Disconnect]
+```
+
+"Never used" takes the place of the last use until the app makes its first MCP request. The list comes from `oauthStore.list`, so it shows only connections that hold a refresh token that still works. One that never finished connecting, or went 30 days unused, can't work again, so it isn't shown. Guests see neither list, since they can't make tokens or press Allow.
+
+**The same app can appear twice.** Every press of Allow is its own connection ([0094](./adr/0094-one-oauth-connection-per-allow.md)), so Claude Code on a laptop and on a desktop are two rows called "Claude Code". Their dates tell them apart. A screen reader gets the dates too: each Disconnect button names the row's dates as its *description* (`aria-describedby`), which a screen reader reads after the button's name. For example, "Disconnect Claude Code, button, Connected Dec 1, 2026 · Never used".
+
+**Disconnect works like Revoke.** It takes two presses (`useConfirmPress`), and focus moves to the next row's button, or to the "Connected apps" heading once the list is empty (`useKeepFocus`). Tokens and apps share one list component in `ConnectClient.tsx`, `RemovableList`. The two differ only in their words and the route they call. The second press sends `DELETE /api/connections` with the connection's id. `disconnectApp` (`src/lib/oauth-connections.ts`) checks the session, then asks the store to delete the connection by its id *and* your user id together. So someone else's connection and one that's already gone both get the same `403`, and nobody can learn which ids exist. Deleting the row deletes its code and tokens with it (`onDelete: Cascade`), so the app's next MCP request gets a `401`, and so does its next refresh. To get back in, it has to send you to the consent page again.
+
+Like `/api/tokens`, the route only accepts a browser session. An app can't disconnect itself or another app with its token. There's no `GET`: the page reads the list from the store as it renders.
+
+The consent page says you can disconnect the app on the Connect page, with a link that opens in a new tab so the request on the consent page isn't lost.
+
+`oauth-connections.test.ts` checks the `401`, the `400`s, and the `403`s against a fake store. `e2e/connect.spec.ts` seeds two connected apps, disconnects both from the keyboard, checks where focus lands each time, and checks that each app's access token is refused at `/api/mcp` once its row is gone, while the other's still works.
 
 ### Recently deleted
 
@@ -586,13 +607,14 @@ It sets `aria-disabled`, and while the button is unavailable it adds an `onClick
 - for a control that wasn't in any item, the first item that's new since the last render, like the folder you just named;
 - else the fallback the page marks, like the view's heading.
 
-The page marks its list up for it. `data-focus-item={id}` goes on each item, `data-focus-primary` on the control that gets focus inside it, and `data-focus-fallback` (with `tabIndex={-1}` on a heading) on the fallback. Four lists use it:
+The page marks its list up for it. `data-focus-item={id}` goes on each item, `data-focus-primary` on the control that gets focus inside it, and `data-focus-fallback` (with `tabIndex={-1}` on a heading) on the fallback. Five lists use it:
 
 | List | Item | Gets focus | Fallback |
 | --- | --- | --- | --- |
 | Dashboard cards | A card, wrapped in `<div className="contents">` so its preview and edit form count as part of it | The card's title | The view's heading, else the empty state's message |
 | Sidebar folders | A folder's row | The row | The + (New folder) button |
 | Connect tokens | A token's row | Its Revoke | The "Your tokens" heading |
+| Connected apps | An app's row | Its Disconnect | The "Connected apps" heading |
 | Toasts | A toast | Its ✕, never its Undo | Where focus was before it went into the toasts |
 
 So deleting the third card from its preview puts focus on the title of the card that's now third. Emptying Recently deleted puts it on the first card of All snippets. Pressing Enter on a new folder's name puts it on the new folder.
@@ -758,6 +780,7 @@ src/
 │   ├── globals.css             Tailwind v4 entry, the design tokens, global styles
 │   └── api/
 │       ├── auth/[...nextauth]/ NextAuth handler
+│       ├── connections/        Disconnect an app connected through OAuth (logic in lib/oauth-connections.ts)
 │       ├── folders/            Folder CRUD (logic in lib/folders.ts)
 │       ├── mcp/                MCP server, signed in by token (logic in lib/mcp.ts)
 │       ├── oauth/token/        Trades an app's code or refresh token for new tokens (logic in lib/oauth-tokens.ts)
@@ -769,12 +792,12 @@ src/
 │           └── describe/       AI descriptions (logic in lib/ai-describe.ts)
 ├── components/
 │   ├── DashboardClient.tsx     Interactive dashboard, DnD context (tested: two server renders give the cards the same ids)
-│   ├── ConnectClient.tsx       The Connect page's token form, new-token panel, and list
+│   ├── ConnectClient.tsx       The Connect page's token form, new-token panel, and the lists of tokens and connected apps
 │   ├── ConsentForm.tsx        Allow and Deny on the consent page, and a guest's way out of the demo
 │   ├── FolderSidebar.tsx       The Library panel (a drawer on phones): All snippets, Unorganized, Archive, Recently deleted, then folders indented under them; collapses to an icon rail whose rows are still drop targets (tested: when Unorganized and Archive show, including mid-drag, the count's color under a drag, the rail's names and letters, and that only the open row is `aria-current`)
 │   ├── FolderMenu.tsx          A folder's ⋯ button and its Rename and two-step Delete
 │   ├── MoveMenu.tsx            A card's Move button and its list of places, for moving without a drag
-│   ├── useConfirmPress.ts      Press twice to confirm, for a folder's Delete, Delete forever, Empty, and Revoke (rules in lib/confirm-press.ts)
+│   ├── useConfirmPress.ts      Press twice to confirm, for a folder's Delete, Delete forever, Empty, Revoke, and Disconnect (rules in lib/confirm-press.ts)
 │   ├── useDragHint.ts          The toast when someone tries to drag an archived or deleted card: follows a mouse press past DRAG_DISTANCE, once per press, and swallows the click that ends it (rules in lib/drag-hint.ts)
 │   ├── useDisclosureMenu.ts    A button that opens a list: focus, arrow keys, Escape, click outside, and clicks inside that don't move focus (Safari); for Move, Theme, and a folder's ⋯
 │   ├── SnippetCard.tsx         Draggable card with edit, move, copy, archive, and delete; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview, whose open state the dashboard keeps; an archived or deleted card doesn't drag and says why when someone tries
@@ -782,7 +805,7 @@ src/
 │   ├── ShortcutsDialog.tsx     The list of keyboard shortcuts, opened with ? or from the palette
 │   ├── useShortcuts.ts         Listens for the dashboard's shortcuts; useIsApple, which says ⌘ or Ctrl
 │   ├── SnippetCardView.tsx     Card markup only, an <article> named by its title, shared with the landing page; the title is a button where the card opens
-│   ├── CreatedDate.tsx         When a snippet or token was made, or a token last used, on the card, the preview, and the Connect page, in the reader's time zone
+│   ├── CreatedDate.tsx         When a snippet, token, or connected app was made, or a token or app last used, on the card, the preview, and the Connect page, in the reader's time zone
 │   ├── useTimeZone.ts          The browser's time zone, or UTC on the server and during hydration
 │   ├── SnippetModal.tsx        Preview, highlighted in the browser, plain code if that fails
 │   ├── useCopy.ts              Copy button shared by the card, the preview, and the Connect page, toast if it fails
@@ -791,7 +814,7 @@ src/
 │   ├── useRestoreSnippet.ts    Restore from Recently deleted, shared by the card and preview
 │   ├── EmptyTrashButton.tsx    Two-step Empty beside the Recently deleted heading
 │   ├── useDialogFocus.ts       Focus into the preview, the form, the phone folder drawer, the palette, and the shortcut list, the page behind inert while open, focus back on close
-│   ├── useKeepFocus.ts         Keeps focus in a list when what had it leaves: the cards, the sidebar's folders, the Connect page's tokens, the toasts
+│   ├── useKeepFocus.ts         Keeps focus in a list when what had it leaves: the cards, the sidebar's folders, the Connect page's tokens and apps, the toasts
 │   ├── Toaster.tsx             ToastProvider and useToast(), dashboard and Connect page; a toast's button, its timer pausing on hover or focus, and focus kept when one leaves
 │   ├── DemoButton.tsx          "Try the demo" form on the landing page
 │   ├── SnippetFormModal.tsx    New and edit form, labelled fields, unsaved-change guard (click outside, Escape), delete when editing, buttons in a sticky bar, Format and Undo format
@@ -847,6 +870,7 @@ src/
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
 │   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit (tested)
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses (tested)
+│   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
 │   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, its one scope, and its tokens' prefixes (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
