@@ -108,10 +108,7 @@ export default function ConnectClient({
             ) : (
               <CreateToken onCreated={swap} focusRef={focusIfSwapped} />
             )}
-            <TokenList
-              tokens={tokens}
-              appsConnected={connections.length > 0}
-            />
+            <TokenList tokens={tokens} appsConnected={connections.length > 0} />
             <ConnectionList connections={connections} />
           </>
         )}
