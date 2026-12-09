@@ -88,7 +88,11 @@ export default async function AuthorizePage({
       <div className="space-y-3 text-fg-muted">
         <p>
           It can search your snippets, read them, and save new ones. It
-          can&apos;t edit or delete any.
+          can&apos;t edit or delete any. You can disconnect it any time on the{" "}
+          <a href="/connect" target="_blank" className={link}>
+            Connect page
+          </a>{" "}
+          (it opens in a new tab).
         </p>
         <p>{whereItGoes(request)}</p>
       </div>

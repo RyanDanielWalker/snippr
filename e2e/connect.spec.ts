@@ -1,19 +1,40 @@
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
+import { hashToken } from "../src/lib/api-tokens";
+import { ACCESS_TOKEN_PREFIX, oauthServer } from "../src/lib/oauth-server";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { formatCreated } from "../src/lib/snippet-date";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 
+// The address an access token is good for: /api/mcp on the test build,
+// which playwright.config.ts starts with NEXTAUTH_URL on port 3100.
+const mcpResource = oauthServer({
+  NEXTAUTH_URL: "http://localhost:3100",
+}).resource;
+
+/**
+ * An app connected through OAuth, as pressing Allow and trading the code
+ * would leave it: a connection holding a refresh token, so the Connect page
+ * lists it, and an access token, so it can call /api/mcp.
+ */
+type SeededConnection = {
+  clientName: string;
+  createdAt: Date;
+  /** What the app sends as `Authorization: Bearer ...`. */
+  accessToken: string;
+};
+
 /**
  * A signed-in member: a user, a session row holding the token's hash, and
- * optionally some access tokens. Returns the session token for the cookie.
- * The email is unique, so CI's retry of a failed test doesn't trip on the
- * first attempt's user.
+ * optionally some access tokens and connected apps. Returns the session
+ * token for the cookie. The email is unique, so CI's retry of a failed test
+ * doesn't trip on the first attempt's user.
  */
 async function signInMember(
   name: string,
   apiTokens: { name: string; createdAt: Date }[] = [],
+  connections: SeededConnection[] = [],
 ): Promise<string> {
   const database = e2eDatabase(process.env);
   if (!database.ok) throw new Error(database.message);
@@ -37,6 +58,30 @@ async function signInMember(
           create: apiTokens.map((t) => ({
             ...t,
             tokenHash: randomBytes(32).toString("hex"),
+          })),
+        },
+        oauthConnections: {
+          create: connections.map((c) => ({
+            clientId: "https://claude.ai/oauth/claude-code-client-metadata",
+            clientName: c.clientName,
+            scope: "snippets",
+            createdAt: c.createdAt,
+            tokens: {
+              create: [
+                {
+                  kind: "ACCESS" as const,
+                  tokenHash: hashToken(c.accessToken),
+                  resource: mcpResource,
+                  expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+                },
+                {
+                  kind: "REFRESH" as const,
+                  tokenHash: randomBytes(32).toString("hex"),
+                  resource: mcpResource,
+                  expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+                },
+              ],
+            },
           })),
         },
       },
@@ -194,4 +239,92 @@ test("a token's line says when it was last used", async ({ page, baseURL }) => {
       timeout: 1_000,
     });
   }).toPass({ timeout: 10_000 });
+});
+
+// Connected apps sit under the tokens, and Disconnect behaves like Revoke
+// (ADR 0093): two presses, then the row leaves and focus goes to the next
+// app's button, or the heading once none are left. The app's access token
+// stops working as soon as its row is gone.
+test("disconnecting an app signs it out, and focus follows", async ({
+  page,
+  baseURL,
+}) => {
+  const laptop = `${ACCESS_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const desktop = `${ACCESS_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const sessionToken = await signInMember(
+    "Disconnect",
+    [],
+    [
+      {
+        clientName: "Claude Code",
+        createdAt: new Date("2026-12-01T12:00:00Z"),
+        accessToken: laptop,
+      },
+      {
+        clientName: "Claude",
+        createdAt: new Date("2026-12-02T12:00:00Z"),
+        accessToken: desktop,
+      },
+    ],
+  );
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+
+  const mcp = (token: string) =>
+    page.request.post("/api/mcp", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, text/event-stream",
+      },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+  expect((await mcp(laptop)).status()).toBe(200);
+
+  await page.goto("/connect");
+  const apps = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Connected apps" }) })
+    .getByRole("listitem");
+  // Oldest first, each with when it connected. Both still say "Never used":
+  // the request above records its use after answering, which the page may
+  // or may not see yet, so this only checks the start of the line.
+  await expect(apps).toHaveCount(2);
+  await expect(apps.nth(0)).toContainText("Claude Code");
+  await expect(apps.nth(0).getByText(/^Connected /)).toHaveText(
+    /^Connected Dec \d, 2026 · /,
+  );
+
+  const first = page.getByRole("button", {
+    name: "Disconnect Claude Code",
+    exact: true,
+  });
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", {
+      name: "Confirm disconnect Claude Code",
+      exact: true,
+    }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(apps).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "Disconnect Claude", exact: true }),
+  ).toBeFocused();
+
+  // Gone from the list means gone: the laptop's token is refused, and the
+  // other app's still works.
+  expect((await mcp(laptop)).status()).toBe(401);
+  expect((await mcp(desktop)).status()).toBe(200);
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(apps).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Connected apps" }),
+  ).toBeFocused();
+  expect((await mcp(desktop)).status()).toBe(401);
 });

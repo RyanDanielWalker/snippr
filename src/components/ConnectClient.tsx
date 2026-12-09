@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useConfirmPress } from "@/components/useConfirmPress";
@@ -15,8 +15,10 @@ import { unavailableButton } from "@/lib/unavailable-button";
 import { TOKEN_NAME_MAX } from "@/lib/field-limits";
 import { clientSetups } from "@/lib/mcp-config";
 
-type TokenRow = {
+/** A token or a connected app, as its row on the page shows it. */
+type Row = {
   id: string;
+  /** The token's name, or the app's own name for itself. */
   name: string;
   createdAt: string;
   /** Null until an MCP request signs in with it (docs/adr/0092). */
@@ -26,13 +28,16 @@ type TokenRow = {
 /**
  * Make and revoke personal access tokens for MCP clients (docs/adr/0024).
  * A new token is shown once, with what to paste into each client; after
- * that only its name is ever shown again.
+ * that only its name is ever shown again. Below them, the apps connected
+ * through OAuth, each with Disconnect (docs/adr/0093).
  */
 export default function ConnectClient({
   tokens,
+  connections,
   isGuest,
 }: {
-  tokens: TokenRow[];
+  tokens: Row[];
+  connections: Row[];
   isGuest: boolean;
 }) {
   const [created, setCreated] = useState<string | null>(null);
@@ -103,7 +108,11 @@ export default function ConnectClient({
             ) : (
               <CreateToken onCreated={swap} focusRef={focusIfSwapped} />
             )}
-            <TokenList tokens={tokens} />
+            <TokenList
+              tokens={tokens}
+              appsConnected={connections.length > 0}
+            />
+            <ConnectionList connections={connections} />
           </>
         )}
       </div>
@@ -246,23 +255,105 @@ function CopyBlock({
   );
 }
 
-function TokenList({ tokens }: { tokens: TokenRow[] }) {
-  // A revoked token's row leaves, and its Revoke with it. Focus goes to the
-  // next token's Revoke, or the heading once none are left (docs/adr/0082).
-  const listRef = useKeepFocus<HTMLElement>(tokens.map((t) => t.id));
+/** What removing a row says and where it goes: Revoke or Disconnect. */
+type Removal = {
+  url: string;
+  verb: string;
+  confirm: string;
+  busy: string;
+  /** The toast once it's gone. */
+  done: string;
+};
+
+const REVOKE: Removal = {
+  url: "/api/tokens",
+  verb: "Revoke",
+  confirm: "Confirm revoke",
+  busy: "Revoking...",
+  done: "Token revoked. Anything using it is signed out.",
+};
+
+const DISCONNECT: Removal = {
+  url: "/api/connections",
+  verb: "Disconnect",
+  confirm: "Confirm disconnect",
+  busy: "Disconnecting...",
+  done: "App disconnected. It has to ask again before it can get back in.",
+};
+
+function TokenList({
+  tokens,
+  appsConnected,
+}: {
+  tokens: Row[];
+  appsConnected: boolean;
+}) {
+  return (
+    <RemovableList
+      heading="Your tokens"
+      // Only true while no app is connected either.
+      empty={
+        appsConnected
+          ? "None yet."
+          : "None yet. Nothing outside this browser can reach your snippets."
+      }
+      made="Made"
+      removal={REVOKE}
+      rows={tokens}
+    />
+  );
+}
+
+/**
+ * Apps connected through OAuth, each from one press of Allow on the consent
+ * page (docs/adr/0093, docs/adr/0094). The same app on two machines is two
+ * rows, so each row's dates are read out with its button.
+ */
+function ConnectionList({ connections }: { connections: Row[] }) {
+  return (
+    <RemovableList
+      heading="Connected apps"
+      empty="None. An app that asks to use your snippets shows up here once you press Allow."
+      made="Connected"
+      removal={DISCONNECT}
+      rows={connections}
+    />
+  );
+}
+
+function RemovableList({
+  heading,
+  empty,
+  made,
+  removal,
+  rows,
+}: {
+  heading: string;
+  empty: string;
+  made: string;
+  removal: Removal;
+  rows: Row[];
+}) {
+  // A removed row leaves, and its button with it. Focus goes to the next
+  // row's button, or the heading once none are left (docs/adr/0082). Each
+  // list keeps its own, so emptying one never sends focus to the other.
+  const listRef = useKeepFocus<HTMLElement>(rows.map((r) => r.id));
   return (
     <section ref={listRef} className="space-y-3">
       <h2 tabIndex={-1} data-focus-fallback="page" className="font-semibold">
-        Your tokens
+        {heading}
       </h2>
-      {tokens.length === 0 ? (
-        <p className="text-sm text-fg-subtle">
-          None yet. Nothing outside this browser can reach your snippets.
-        </p>
+      {rows.length === 0 ? (
+        <p className="text-sm text-fg-subtle">{empty}</p>
       ) : (
         <ul className="divide-y divide-line border border-line rounded-panel">
-          {tokens.map((token) => (
-            <TokenItem key={token.id} token={token} />
+          {rows.map((row) => (
+            <RemovableItem
+              key={row.id}
+              row={row}
+              made={made}
+              removal={removal}
+            />
           ))}
         </ul>
       )}
@@ -270,53 +361,62 @@ function TokenList({ tokens }: { tokens: TokenRow[] }) {
   );
 }
 
-/** Two-step revoke, like a snippet's delete: the first press arms it. */
-function TokenItem({ token }: { token: TokenRow }) {
+/** Two-step remove, like a snippet's delete: the first press arms it. */
+function RemovableItem({
+  row,
+  made,
+  removal,
+}: {
+  row: Row;
+  made: string;
+  removal: Removal;
+}) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirmPress();
+  const datesId = useId();
   const [error, setError] = useState<string | null>(null);
-  const [revoking, startRevoking] = useTransition();
+  const [removing, startRemoving] = useTransition();
 
   function press() {
-    if (revoking) return;
+    if (removing) return;
     if (!confirm.press()) return;
     setError(null);
-    startRevoking(async () => {
-      const result = await callApi("/api/tokens", "DELETE", { id: token.id });
+    startRemoving(async () => {
+      const result = await callApi(removal.url, "DELETE", { id: row.id });
       if (!result.ok) {
         confirm.disarm();
         setError(result.error);
         return;
       }
-      // The toast and the token leaving land in the same render.
+      // The toast and the row leaving land in the same render.
       // Second startTransition: see "The second startTransition" in
       // docs/ARCHITECTURE.md.
-      startRevoking(() => {
-        toast("Token revoked. Anything using it is signed out.");
+      startRemoving(() => {
+        toast(removal.done);
         router.refresh();
       });
     });
   }
 
-  const label = revoking
-    ? "Revoking..."
+  const label = removing
+    ? removal.busy
     : confirm.armed
-      ? "Confirm revoke"
-      : "Revoke";
+      ? removal.confirm
+      : removal.verb;
 
   return (
     <li
-      data-focus-item={token.id}
+      data-focus-item={row.id}
       className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
     >
       <div className="min-w-0">
-        <p className="text-sm truncate">{token.name}</p>
-        <p className="text-xs text-fg-subtle">
-          Made <CreatedDate iso={token.createdAt} /> ·{" "}
-          {token.lastUsedAt ? (
+        <p className="text-sm truncate">{row.name}</p>
+        <p id={datesId} className="text-xs text-fg-subtle">
+          {made} <CreatedDate iso={row.createdAt} /> ·{" "}
+          {row.lastUsedAt ? (
             <>
-              Last used <CreatedDate iso={token.lastUsedAt} />
+              Last used <CreatedDate iso={row.lastUsedAt} />
             </>
           ) : (
             "Never used"
@@ -331,10 +431,13 @@ function TokenItem({ token }: { token: TokenRow }) {
       <button
         // Keeps focus while it works (docs/adr/0082).
         onClick={press}
-        {...unavailableButton(revoking)}
+        {...unavailableButton(removing)}
         data-focus-primary
-        // The visible label plus which token, so a screen reader hears both.
-        aria-label={`${label} ${token.name}`}
+        // The visible label plus which row, so a screen reader hears both.
+        // The dates follow as its description, which tells apart two rows
+        // with the same name.
+        aria-label={`${label} ${row.name}`}
+        aria-describedby={datesId}
         className={`text-xs rounded-box px-3 py-1.5 transition ${
           confirm.armed
             ? "bg-danger hover:bg-danger-hover text-danger-fg"
