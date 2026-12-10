@@ -11,6 +11,7 @@ import {
   themeAttribute,
   type Theme,
 } from "../src/lib/theme";
+import { OAUTH_SCOPE } from "../src/lib/oauth-server";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 
@@ -190,6 +191,11 @@ test("phone: every theme", async ({ browser }) => {
 // Guests can't make tokens, so this signs in a member the way NextAuth
 // would after OAuth: a user and a session row, and the session cookie. The
 // row holds the token's hash and the cookie the token (docs/adr/0061).
+//
+// The member also has Claude Code connected through OAuth, so Connected apps
+// shows a row. The Connect page lists a connection only while it has a
+// refresh token that works (docs/adr/0093), so it gets one. Its hash is made
+// up: nothing ever signs in with it.
 test("connect: a new token and its setup", async ({ browser, baseURL }) => {
   const database = e2eDatabase(process.env);
   if (!database.ok) throw new Error(database.message);
@@ -207,6 +213,22 @@ test("connect: a new token and its setup", async ({ browser, baseURL }) => {
           create: {
             sessionToken: hashSessionToken(sessionToken),
             expires: new Date(Date.now() + 60 * 60 * 1000),
+          },
+        },
+        oauthConnections: {
+          create: {
+            clientId: "https://claude.ai/oauth/claude-code-client-metadata",
+            clientName: "Claude Code",
+            scope: OAUTH_SCOPE,
+            lastUsedAt: new Date(),
+            tokens: {
+              create: {
+                tokenHash: randomBytes(32).toString("hex"),
+                kind: "REFRESH",
+                resource: `${baseURL}/api/mcp`,
+                expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+              },
+            },
           },
         },
       },
@@ -227,7 +249,7 @@ test("connect: a new token and its setup", async ({ browser, baseURL }) => {
   await page.goto("/connect");
   await page
     .getByLabel("Name it after where it'll live")
-    .fill("Claude Code on my laptop");
+    .fill("Cursor on my laptop");
   await page.getByRole("button", { name: "Make a token" }).click();
   await expect(page.getByText("Here's your token")).toBeVisible();
 

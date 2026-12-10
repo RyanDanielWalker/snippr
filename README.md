@@ -32,11 +32,11 @@ Accounts hold 50 snippets, and the demo holds 10.
 
 "Wait for the user to stop typing before firing a request" doesn't share a word with "Debounce: runs a function only after calls have paused for a given delay." Claude gets the query and a numbered list of every snippet's title, language, tags, and description, and answers with the numbers that match. Results come from the whole library, and the heading says so.
 
-### Your snippets in Claude Code or Cursor
+### Your snippets in claude.ai, Claude Code, or Cursor
 
-![The Connect page: a new token, blanked out, with the command for Claude Code and the JSON for Cursor](docs/images/connect.png)
+![The Connect page: a new token, blanked out, with the command for Claude Code and the JSON for Cursor, and Claude Code listed under Connected apps](docs/images/connect.png)
 
-Make a token on the Connect page, paste one line into your client, and ask it for "my debounce snippet" from any project. The server has three tools:
+Apps that speak OAuth, like claude.ai and Claude Code, need no token. Add `https://snippr.dev/api/mcp` as a connector, press Allow on Snippr's page, and the app shows up under Connected apps. For the rest, like Cursor, make a token on the Connect page and paste one line into the client. Then ask it for "my debounce snippet" from any project. The server has three tools:
 
 | Tool | Does |
 | --- | --- |
