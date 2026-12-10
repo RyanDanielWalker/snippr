@@ -309,6 +309,24 @@ describe("signing in", () => {
     expect(deps.afterResponse).not.toHaveBeenCalled();
   });
 
+  // MCP authorization spec, "Access Token Privilege Restriction": the MCP
+  // server MUST NOT pass through the token it received. The one call that
+  // leaves Snippr during a tool is Claude's, which signs in with Snippr's own
+  // key (src/lib/ai.ts). This checks the token isn't anywhere in what it's
+  // handed.
+  it.each(["snippr_mine", "snippr-access_mine"])(
+    "never hands %s on, even to Claude",
+    async (token) => {
+      const { deps } = fakeDeps();
+      const client = await connect(deps, token);
+      await call(client, "search_snippets", { query: "debounce" });
+      expect(deps.search.ask).toHaveBeenCalled();
+      const handed = JSON.stringify(vi.mocked(deps.search.ask).mock.calls);
+      expect(handed).not.toContain(token);
+      expect(handed).not.toContain(hashToken(token));
+    },
+  );
+
   // The version is written by hand in package.json and in mcp.ts (ADR
   // 0041). This keeps a later bump from changing one and missing the other.
   it("reports the same version as package.json", async () => {

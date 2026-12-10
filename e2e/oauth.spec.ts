@@ -216,6 +216,11 @@ async function connect(
       name: `Allow ${FAKE_APP.name} to use your snippets?`,
     }),
   ).toBeVisible();
+  // The spec says the page MUST show where the answer goes. The fake's
+  // return address is on localhost, which the page says in words.
+  await expect(
+    page.getByText("It will send you back to a program on this computer."),
+  ).toBeVisible();
   const answer = await press(page, "Allow");
   expect(answer.get("state")).toBe(state);
   expect(answer.get("iss")).toBe(found.issuer);
