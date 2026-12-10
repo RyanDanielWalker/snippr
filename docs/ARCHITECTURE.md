@@ -2,11 +2,11 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-09 (after ADR 0096). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-10 (after ADR 0096). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
-Snippr is a single Next.js 16 application deployed on Vercel. Pages render on the server and read from a Supabase Postgres database through Prisma. The browser changes data by calling a small set of JSON endpoints in the same app. Two of those endpoints call the Anthropic API for AI search and AI-written descriptions. Users sign in with GitHub or Google through NextAuth, or start a 24-hour demo as a guest without signing in. MCP clients like Claude Code and Cursor reach the same library through an MCP server in the same app, signed in with a token the user makes. Every query that returns or changes a user's data is scoped to that user.
+Snippr is a single Next.js 16 application deployed on Vercel. Pages render on the server and read from a Supabase Postgres database through Prisma. The browser changes data by calling a small set of JSON endpoints in the same app. Two of those endpoints call the Anthropic API for AI search and AI-written descriptions. Users sign in with GitHub or Google through NextAuth, or start a 24-hour demo as a guest without signing in. MCP clients like Claude Code and Cursor reach the same library through an MCP server in the same app, signed in with a token the user makes, or, for an app that speaks OAuth, with one it gets after the user presses Allow. Every query that returns or changes a user's data is scoped to that user.
 
 ## System overview
 
@@ -20,6 +20,7 @@ flowchart LR
         API["Route Handlers<br/>/api/snippets, /api/folders, /api/tokens, /api/connections,<br/>/api/trash, /api/snippets/search, /api/snippets/describe"]
         MCP["MCP server<br/>/api/mcp"]
         Token["OAuth token endpoint<br/>/api/oauth/token"]
+        Discovery["OAuth metadata<br/>/.well-known/*"]
         Auth["NextAuth<br/>/api/auth/*"]
     end
 
@@ -32,7 +33,8 @@ flowchart LR
     Browser -- "sign in" --> Auth
     MCPClient -- "JSON-RPC + Bearer token" --> MCP
     MCP -- "Prisma" --> DB
-    MCPClient -. "code for tokens (not advertised yet)" .-> Token
+    MCPClient -- "discovery" --> Discovery
+    MCPClient -- "code or refresh token for tokens" --> Token
     Token -- "Prisma" --> DB
     MCP -- "messages.create" --> Claude
     Pages -- "Prisma" --> DB
@@ -169,6 +171,8 @@ Every Route Handler follows the same pattern. For snippets and folders it lives 
 One exception to that order: making a token refuses a demo guest with `403` before it reads the body, since no body could make that request acceptable.
 
 One route is outside the pattern: the OAuth token endpoint, `/api/oauth/token`. An app calls it to *get* a token, so there's no session or token to start from. The code or refresh token in the body is the proof, and the user comes from the row it matches. See "Trading a code for tokens" below.
+
+Two more have no user at all: the OAuth discovery documents under `/.well-known/`. They say where Snippr's consent page and token endpoint are, which is the same for everyone and holds nothing of anyone's. See "Discovery" under "MCP server".
 
 Lists are always filtered with `where: { userId }`, so one user can never see another's data. Foreign keys in a request body get the same rule: when a snippet is created or updated, its `folderId` must be null, left out, or a folder you own, or the request gets a `403` (`src/lib/folder-ownership.ts`; history in [0006](./adr/0006-folders-as-optional-one-to-many.md)). On create the cap comes first, so a full library answers `409` before the folder is checked.
 
@@ -324,7 +328,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). Six pieces exist so far: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"), and the Connect page's list of connected apps with Disconnect. Nothing tells an app that any of this exists yet. That arrives with the roadmap's next item.
+1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). It has seven pieces: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"), the Connect page's list of connected apps with Disconnect, and discovery, which is how an app finds all of the above from `/api/mcp`'s address alone ("Discovery", under "MCP server"). `e2e/oauth.spec.ts` runs the whole path, from discovery to Disconnect. Connecting the real claude.ai and Claude Code to snippr.dev is still to be tried, once this is deployed (see the roadmap).
 
 There are three tables, each below the one before:
 
@@ -662,7 +666,7 @@ Browsers mark these keys in two ways, and `isImeKey` checks both. Chrome and Fir
 | `get_snippet` | One snippet by id, only the caller's | the `403` for anyone else's |
 | `save_snippet` | Creates a snippet, with the field limits, folder check, and cap | `POST /api/snippets` |
 
-1. The client sends `Authorization: Bearer snippr_...`, or an app connected through OAuth sends `Bearer snippr-access_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, or a guest's means `401` with `WWW-Authenticate: Bearer`, before any MCP code runs. The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step. For an app, those are its connection's.
+1. The client sends `Authorization: Bearer snippr_...`, or an app connected through OAuth sends `Bearer snippr-access_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, or a guest's means `401` before any MCP code runs. Its `WWW-Authenticate` header points an app at OAuth, which is where discovery starts (below). The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step. For an app, those are its connection's.
 2. If the token has never been used, or its last use is more than an hour old, the request records the use (`shouldRecordUse` in `src/lib/token-last-used.ts`). The write happens after the response has gone out, so the client never waits on it. Details below.
 3. `handleMcpRequest` (`src/lib/mcp.ts`) builds a fresh server for that user and answers the JSON-RPC request as plain JSON. Nothing is kept between requests, so it works on Vercel's functions. `GET` and `DELETE` get Next's `405`.
 4. `search_snippets` and `save_snippet` each build a `Request` for the same function the Route Handler calls. `get_snippet` calls `getSnippet` directly; it has no Route Handler, since the interface already has every snippet. Each tool turns the `Response` back into a tool result. An error's `{ error }` message becomes the tool's error text, and a tool that throws gets the same message the API would send ("Something broke" or "Claude didn't answer"), never the exception's.
@@ -687,7 +691,63 @@ A client can sign in with a *personal token*, which you made and pasted, or an *
 
 **There's no separate check that the app is still connected.** Disconnecting deletes the connection's tokens with it, so the lookup finds nothing, and the next request gets a `401`.
 
-`/api/mcp`'s own address comes from `NEXTAUTH_URL`, and it's read only for an access token. If that variable were ever missing, personal tokens would go on working.
+`/api/mcp`'s own address comes from `NEXTAUTH_URL`, and it's read only for an access token or a refused request. If that variable were ever missing, personal tokens would go on working.
+
+### Discovery
+
+An app that speaks OAuth, like Claude Code added without a header, is given one thing: `https://snippr.dev/api/mcp`. *Discovery* is how it gets from that address to the consent page and the token endpoint, without anyone typing them in ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md), "How it fits together"). It takes three requests, and each answer points at the next.
+
+**1. The `401`.** The app calls `/api/mcp` with no token and gets:
+
+```text
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer resource_metadata="https://snippr.dev/.well-known/oauth-protected-resource/api/mcp", scope="snippets"
+```
+
+`WWW-Authenticate` is the header HTTP uses to say how to sign in. `resource_metadata` is where to read more, and `scope` is what to ask for. A request that sent a token that didn't work gets `error="invalid_token"` as well, as RFC 6750 asks. One that sent none gets no error code, since it hasn't done anything wrong yet. `bearerChallenge` in `src/lib/oauth-metadata.ts` writes the header.
+
+**2. The protected resource metadata** (RFC 9728). A *protected resource* is what a token unlocks, here `/api/mcp`. Its document says who hands out tokens for it:
+
+```json
+{
+  "resource": "https://snippr.dev/api/mcp",
+  "authorization_servers": ["https://snippr.dev"],
+  "scopes_supported": ["snippets"],
+  "bearer_methods_supported": ["header"],
+  "resource_name": "Snippr"
+}
+```
+
+The address is `/.well-known/oauth-protected-resource` followed by `/api/mcp`, because RFC 9728 puts the resource's own path after the well-known part. `/.well-known/` is a folder name the web set aside for documents like this, so a program knows where to look without being told. `resource` must equal the address the app was given, letter for letter, or claude.ai stops. That's why it comes from `NEXTAUTH_URL`, like every address here, and never from the request's `Host` header, which a client can set to anything.
+
+**3. The authorization server metadata** (RFC 8414). The app takes the first of `authorization_servers` and reads `/.well-known/oauth-authorization-server` there:
+
+```json
+{
+  "issuer": "https://snippr.dev",
+  "authorization_endpoint": "https://snippr.dev/oauth/authorize",
+  "token_endpoint": "https://snippr.dev/api/oauth/token",
+  "scopes_supported": ["snippets"],
+  "response_types_supported": ["code"],
+  "grant_types_supported": ["authorization_code", "refresh_token"],
+  "code_challenge_methods_supported": ["S256"],
+  "token_endpoint_auth_methods_supported": ["none"],
+  "client_id_metadata_document_supported": true,
+  "authorization_response_iss_parameter_supported": true
+}
+```
+
+Each line tells the app one thing. It sends you to `authorization_endpoint`, the consent page, and trades the code at `token_endpoint`. `S256` is the PKCE method, and the MCP spec tells a client to stop if it isn't listed. `none` means the app has no secret to send. `client_id_metadata_document_supported` says the app names itself by the address of its own document, which `src/lib/oauth-clients.ts` checks ("Which apps may ask"). There's no `registration_endpoint`, so an app can't register any other way. `issuer` must equal the address in `authorization_servers`, and it's also the `iss` the consent page sends back with a code.
+
+**Why two documents and not one.** OAuth keeps the thing a token unlocks separate from the thing that hands tokens out, because they're often different services. A company's MCP server might send apps to Okta for tokens, say. Here both are Snippr, so the first document points straight back at the same site.
+
+**The routes are public.** `src/app/.well-known/oauth-protected-resource/api/mcp/route.ts` and `src/app/.well-known/oauth-authorization-server/route.ts` answer `GET` with the same JSON for everyone, built by `resourceMetadata` and `authorizationServerMetadata` in `src/lib/oauth-metadata.ts`. They're two of the named exceptions to the route rule in `CLAUDE.md`: they look up no user and read nothing from the database. They're still wrapped in `withErrors`, so a missing `NEXTAUTH_URL` is a logged `500`, not Next's empty one.
+
+**A client with a token skips all of this.** Claude Code and Cursor set up with `Authorization: Bearer snippr_...` send it on the first request, get a `200`, and never see the `401`. So every personal token kept working the day discovery was turned on.
+
+**The `401`'s message depends on the token.** For a personal token, or none, it's "That token doesn't work. Make a new one on snippr.dev/connect." For an app's token it's "That access token has run out, or its app was disconnected. Refresh it, or connect the app again." The prefix says which kind was sent (`snippr-access_` or `snippr-refresh_`). The old message told an app to make a personal token, which is the wrong fix for an access token whose hour ran out. An app reads the header, not the message, so this is for the person looking at the app's error.
+
+**Tests.** `oauth-metadata.test.ts` checks both documents against the MCP SDK's own schemas, made strict so a misspelled field fails. Then it runs the SDK's client discovery, the code Claude Code is built on, from `https://snippr.dev/api/mcp` alone, with a fake fetch that answers only the two right addresses. A document at the wrong path would fail there. `mcp.test.ts` reads the `401`'s header with the SDK's own parser. `e2e/oauth.spec.ts` does all three requests against the real build, then goes on through the consent page, the trade, a refresh, and Disconnect (`docs/DEVELOPMENT.md` describes it).
 
 ### Recording a token's last use
 
@@ -736,18 +796,20 @@ docker-compose.yml              Local Postgres for development and tests
 docs/images/                    The README's screenshots and GIF, made by e2e/readme-images.ts
 docs/releases/                  Release notes, one file per GitHub Release (v1.1.md), published with gh release create
 e2e/
-├── connect.spec.ts             A member makes and revokes tokens from the keyboard, and focus follows each swap and removal; a token's date follows the reader's time zone
+├── connect.spec.ts             A member makes and revokes tokens from the keyboard, and focus follows each swap and removal; a token's date follows the reader's time zone; two connected apps disconnected from the keyboard, and their tokens refused
 ├── demo-starts.ts              Not a test: clearDemoStarts, which each test that starts a demo calls first so a retry isn't refused by the demo limit (ADR 0090)
 ├── fake-claude.ts              Not a test: a copy of the fake Claude's description, for the specs that check it, since they can't import the fake
+├── fake-oauth-app.ts           Not a test: a fake app on port 3102 that serves its client document and the page Allow sends you back to, for oauth.spec.ts
 ├── demo.spec.ts                End-to-end test: demo, open a card from its title button and reach a folder's ⋯ from the keyboard, open and close its menu and delete a folder with the arrow keys, create, search, drag into a folder, move a card with Move from the keyboard and back with the mouse, drag back out through a hidden Unorganized, drag a card onto a hidden Archive row, the edit form's Save clear of a toast on two short laptop windows, Format and Undo format from the keyboard, archive and unarchive a card, the hint on trying to drag an archived card and a click on it still opening the preview, the armed Delete counting a folder's archived snippets, Tab stays in dialogs, prompts wrap and code doesn't, the demo's used-up-AI message, every line of Things to try ticking, and the list staying closed
 ├── ime.spec.ts                 Enter and Escape an IME is using, in both browsers' forms, don't search, save, or close a folder name
+├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, calls /api/mcp, refreshes, and is disconnected; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
 ├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open; AI search and ✦ Generate answered by the fake Claude through the real routes
 ├── phone.spec.ts               The dashboard at phone width: no sideways scroll, folder drawer as a dialog (focus in and back, the page inert, Escape in a rename leaves it open, a backdrop tap closes it), Things to try's Move wording, and its tick from Move, deleting the open folder in the drawer leaves the drawer and AI results up, delete from card, preview, and form in one press each, undo one from the toast, the next dialog's buttons sitting above that toast, then restore one from Recently deleted, delete one forever, and empty the rest
 ├── readme-images.ts            Not a test: takes the README's screenshots and GIF (npm run readme-images)
 ├── theme.spec.ts               The themes at phone width: 8-bit survives a reload, Light and Synthwave recolor code, nothing scrolls sideways, and a member's header fits in every theme
 └── toast-focus.spec.ts         A member dismisses toasts from the keyboard: focus goes to the next toast's ✕, then back where it was, also after Undo
 eslint.config.mjs               Next's lint rules, plus the one that makes busy buttons use unavailableButton (ADR 0083)
-playwright.config.ts            Runs the e2e tests against a production build on port 3100, with a fake Claude on 3101
+playwright.config.ts            Runs the e2e tests against a production build on port 3100, with a fake Claude on 3101 and the fake app's host trusted
 playwright.browsers.config.ts   The same tests in WebKit and Firefox, by hand (npm run test:e2e:browsers)
 playwright.images.config.ts     The same build and database, for readme-images.ts only, with the real Claude
 prisma/
@@ -771,8 +833,9 @@ src/
 │   ├── actions/start-demo.ts   Server Action: create a guest and sign in as it
 │   ├── actions/answer-oauth-request.ts  Server Actions: Allow and Deny on the consent page (logic in lib/oauth-authorize.ts)
 │   ├── dashboard/page.tsx      Server Component: auth check + data load
-│   ├── connect/page.tsx        MCP tokens: make one, see what to paste, revoke
+│   ├── connect/page.tsx        MCP tokens: make one, see what to paste, revoke; connected apps with Disconnect
 │   ├── oauth/authorize/page.tsx  The consent page: may this app use your snippets? (logic in lib/oauth-authorize.ts)
+│   ├── .well-known/            The two public OAuth discovery documents (built in lib/oauth-metadata.ts)
 │   ├── layout.tsx              Root layout, fonts, metadata and link previews, the theme from its cookie
 │   ├── error.tsx               What a page that throws shows: retry, a way home, a log reference (tested)
 │   ├── opengraph-image.tsx     Link preview image, rendered at build time from the theme tokens
@@ -869,9 +932,10 @@ src/
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
 │   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit (tested)
-│   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses (tested)
+│   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses, and the test build's one extra host (tested)
 │   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
-│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, its one scope, and its tokens' prefixes (tested)
+│   ├── oauth-metadata.ts       Discovery: the two metadata documents and the 401's WWW-Authenticate header (tested, also with the SDK's own client)
+│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, its paths, its one scope, and its tokens' prefixes (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
