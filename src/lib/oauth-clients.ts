@@ -20,6 +20,12 @@ import { z } from "zod";
 /**
  * Hosts whose documents Snippr trusts. Adding one is a reviewed commit. A
  * host here covers only itself, not its subdomains or other ports.
+ *
+ * With one host, every app's name on the consent page comes from claude.ai.
+ * Before adding a second, make the consent page name the client id's host
+ * too, as the draft's section 10.6 recommends. Otherwise a document on the
+ * new host could call itself "Claude Code" and nothing on the page would
+ * tell the two apart (docs/ARCHITECTURE.md, "Checked against the spec").
  */
 export const TRUSTED_CLIENT_HOSTS: readonly string[] = ["claude.ai"];
 

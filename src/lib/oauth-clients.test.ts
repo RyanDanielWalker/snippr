@@ -57,6 +57,21 @@ describe("checkClient", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  // The client document draft, sections 6, 6.2, 10.7.1 and 11.1.
+  it("asks for JSON, sends nothing about the user, and keeps no copy", async () => {
+    const deps = serving(hosted);
+    await checkClient(deps, CLAUDE_CODE, HOSTED_CALLBACK);
+
+    const [, init] = deps.fetch.mock.calls[0];
+    expect(init.headers).toEqual({
+      Accept: "application/json",
+      "User-Agent": "snippr",
+    });
+    expect(init.credentials).toBeUndefined();
+    // Nothing is cached, so an error or a bad document can't be either.
+    expect(init.cache).toBe("no-store");
+  });
+
   it("logs a refusal with the client id, inside an object", async () => {
     const deps = serving(claudeCode);
     const clientId = "https://claude.com/oauth/client";
@@ -119,7 +134,13 @@ describe("the client id, checked before anything is fetched", () => {
     ["another port", "https://claude.ai:8443/client"],
     ["a trailing dot", "https://claude.ai./client"],
     ["this machine", "https://localhost/client"],
+    ["this machine by number", "https://127.0.0.1/client"],
+    ["this machine over IPv6", "https://[::1]/client"],
+    ["a private network", "https://10.0.0.1/client"],
     ["a cloud metadata service", "https://169.254.169.254/latest/meta-data"],
+    // The draft's section 10.1: a client id that's also Snippr's own
+    // address would make tokens ambiguous.
+    ["Snippr itself", "https://snippr.dev/api/mcp"],
   ])("refuses a host that isn't on the list: %s", async (_, clientId) => {
     const deps = serving({ ...hosted, client_id: clientId });
 
