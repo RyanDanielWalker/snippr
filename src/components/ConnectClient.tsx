@@ -86,7 +86,7 @@ export default function ConnectClient({
         {/* Apps that speak OAuth find the consent page from /api/mcp's 401
             (docs/adr/0093), so all they need is the address. */}
         <p className="text-fg-muted">
-          Some apps don&apos;t need a token. Give them{" "}
+          Some apps, like claude.ai, don&apos;t need a token. Give them{" "}
           <code className="font-mono text-fg wrap-anywhere">{MCP_URL}</code>{" "}
           with no header, and Snippr asks you to Allow them. They show up under
           Connected apps.
