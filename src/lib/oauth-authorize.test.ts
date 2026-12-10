@@ -126,6 +126,34 @@ describe("checkRequest", () => {
     });
   });
 
+  // The client document draft, section 6.1: a document that can't be read,
+  // or is wrong, MUST NOT lead to a redirect.
+  it.each([
+    [
+      "a document that can't be read",
+      () => Promise.reject(new TypeError("fetch failed")),
+      "unreachable",
+    ],
+    [
+      "a document for another app",
+      async () =>
+        Response.json({
+          client_id: `${CLIENT_ID}2`,
+          client_name: "Claude",
+          redirect_uris: [CALLBACK],
+        }),
+      "invalid-document",
+    ],
+  ])("refuses %s without a redirect", async (_, answer, reason) => {
+    const { deps, fetch } = setup();
+    fetch.mockImplementation(answer);
+    expect(await checkRequest(deps, request({}))).toEqual({
+      kind: "refused",
+      reason,
+      clientId: CLIENT_ID,
+    });
+  });
+
   it.each([
     ["client_id", CLIENT_ID, "invalid-client-id"],
     ["redirect_uri", "https://evil.example/", "invalid-redirect-uri"],

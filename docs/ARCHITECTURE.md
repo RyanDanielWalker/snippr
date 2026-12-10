@@ -493,7 +493,7 @@ The sources, read on 2026-12-10:
 
 The review found three rules with nothing holding them, and each now has a test. Every authorization server address must be HTTPS. That was true only because production's `NEXTAUTH_URL` is, so `oauthServer` now refuses anything else outside localhost. The consent page must show where it sends you, and that logic moved from the page into `returnHost`, where a test can reach it. And the MCP server must never pass a client's token on, which `mcp.test.ts` now checks against the one outside call a tool makes: Claude's.
 
-Reading the client document draft before the release found nothing unguarded, but two of its rules had no test of their own: that fetching a document caches nothing and sends nothing about the user, and that Snippr's own address can't be a client id. Both have one now. It also found two SHOULDs Snippr doesn't follow, listed below with why.
+Reading the client document draft before the release found nothing unguarded, but three of its rules had no test of their own: that fetching a document caches nothing and sends nothing about the user, that Snippr's own address can't be a client id, and that a document that can't be read or is wrong never leads to a redirect. Each has one now. It also found two SHOULDs Snippr doesn't follow, listed below with why.
 
 | Rule (a MUST unless it says otherwise) | Source | Tests |
 | --- | --- | --- |
@@ -523,7 +523,7 @@ Reading the client document draft before the release found nothing unguarded, bu
 | The return address matches one in the app's document exactly, except a loopback address's port, which RFC 8252 and Anthropic say to ignore | Client Registration; Security Considerations, "Open Redirection"; Anthropic | "refuses an https one that differs by %s", "refuses a localhost one with %s", "accepts %s for a program on this computer" |
 | A return address is HTTPS or on this computer | Security Considerations, "Communication Security" | "refuses %s even when the document lists it" |
 | claude.ai's `https://claude.ai/api/mcp/auth_callback` and Claude Code's loopback address on any port, as `localhost` or `127.0.0.1`, both work | Anthropic | "accepts Claude Code's real document, on whatever port it picked", "accepts one with only the three required fields" |
-| Nobody is redirected to an address that isn't trusted, including when the client document can't be read or is wrong | Security Considerations, "Open Redirection"; Draft, 6.1 | `oauth-authorize.test.ts`: "refuses %s without a redirect", "never goes to a return address that isn't the app's"; `e2e/oauth.spec.ts`: "an app Snippr doesn't know gets an error page" |
+| Nobody is redirected to an address that isn't trusted, including when the client document can't be read or is wrong | Security Considerations, "Open Redirection"; Draft, 6.1 | `oauth-authorize.test.ts`: "refuses %s without a redirect" (an unknown client, a return address that isn't the app's, a document that can't be read, a document for another app), "never goes to a return address that isn't the app's"; `e2e/oauth.spec.ts`: "an app Snippr doesn't know gets an error page" |
 | The consent page clearly shows the return address's host | Security Considerations, "Localhost Redirect URI Risks" | `oauth-authorize.test.ts`: "names the host for %s", "says this computer, in words, for %s"; `e2e/oauth.spec.ts`'s `connect` |
 | **Codes and tokens** | | |
 | Every authorization server address is HTTPS | Security Considerations, "Communication Security" | `oauth-server.test.ts`: "refuses %s, which isn't https or this computer" |
