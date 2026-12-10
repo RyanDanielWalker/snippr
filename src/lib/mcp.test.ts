@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Snippet } from "@prisma/client";
+import { extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AskClaude } from "./ai";
 import { hashToken, type TokenOwner, type TokenStore } from "./api-tokens";
 import { handleMcpRequest, type McpDeps } from "./mcp";
+import { oauthServer } from "./oauth-server";
 import type { OAuthStore, StoredToken } from "./oauth-store";
 import type { IncrementUsage } from "./rate-limit";
 import type { SnippetStore } from "./snippets";
@@ -167,6 +169,7 @@ function fakeDeps(extra: Snippet[] = []) {
     recordTokenUse: vi.fn<TokenStore["recordUse"]>(async () => {}),
     findOAuthToken: vi.fn(async (hash: string) => OAUTH_TOKENS[hash] ?? null),
     oauthResource: () => RESOURCE,
+    oauthServer: () => oauthServer({ NEXTAUTH_URL: "http://localhost" }),
     recordConnectionUse: vi.fn<OAuthStore["recordUse"]>(async () => {}),
     afterResponse: vi.fn((work: () => Promise<void>) => {
       afterWork.push(work);
@@ -222,19 +225,51 @@ function mcpPost(authorization?: string) {
 }
 
 describe("signing in", () => {
-  it("is 401 with a Bearer challenge without a token", async () => {
+  // Discovery starts here (docs/adr/0093): the 401 tells an app where to
+  // read how to connect, and which scope to ask for. Read with the SDK's
+  // own parser, the one Claude Code's client uses.
+  it("is 401 pointing at the resource metadata without a token", async () => {
     const { deps } = fakeDeps();
     const res = await handleMcpRequest(deps, mcpPost());
     expect(res.status).toBe(401);
-    expect(res.headers.get("WWW-Authenticate")).toMatch(/^Bearer/);
+    expect(extractWWWAuthenticateParams(res)).toEqual({
+      resourceMetadataUrl: new URL(
+        "http://localhost/.well-known/oauth-protected-resource/api/mcp",
+      ),
+      scope: "snippets",
+      // Nothing was sent, so nothing was wrong with it.
+      error: undefined,
+    });
     expect((await res.json()).error).toMatch(/token/);
   });
 
-  it("is 401 for a token that doesn't exist", async () => {
+  it("is 401 for a token that doesn't exist, and says to make one", async () => {
     const { deps } = fakeDeps();
     const res = await handleMcpRequest(deps, mcpPost("Bearer snippr_nope"));
     expect(res.status).toBe(401);
+    expect(extractWWWAuthenticateParams(res)).toMatchObject({
+      scope: "snippets",
+      error: "invalid_token",
+    });
+    expect((await res.json()).error).toBe(
+      "That token doesn't work. Make a new one on snippr.dev/connect.",
+    );
   });
+
+  // A new personal token is the wrong advice for an app: its access token
+  // runs out every hour, and the fix is a refresh or a new Allow.
+  it.each(["snippr-access_nope", "snippr-refresh_nope"])(
+    "is 401 for an app's %s, without sending it to the Connect page",
+    async (token) => {
+      const { deps } = fakeDeps();
+      const res = await handleMcpRequest(deps, mcpPost(`Bearer ${token}`));
+      expect(res.status).toBe(401);
+      expect(extractWWWAuthenticateParams(res).error).toBe("invalid_token");
+      const { error } = await res.json();
+      expect(error).toMatch(/connect the app again/);
+      expect(error).not.toMatch(/snippr.dev\/connect/);
+    },
+  );
 
   it("is 401 for a demo guest's token", async () => {
     const { deps } = fakeDeps();
@@ -270,7 +305,7 @@ describe("signing in", () => {
       mcpPost("Bearer snippr-access_old"),
     );
     expect(res.status).toBe(401);
-    expect(res.headers.get("WWW-Authenticate")).toMatch(/^Bearer/);
+    expect(extractWWWAuthenticateParams(res).error).toBe("invalid_token");
     expect(deps.afterResponse).not.toHaveBeenCalled();
   });
 

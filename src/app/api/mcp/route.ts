@@ -28,6 +28,7 @@ export const POST = withErrors(async (req: Request) =>
       findTokenUser: tokenStore.findUser,
       findOAuthToken: oauthStore.findToken,
       oauthResource: () => oauthServer(process.env).resource,
+      oauthServer: () => oauthServer(process.env),
       // The last-used write runs once the response is sent (docs/adr/0092).
       recordTokenUse: tokenStore.recordUse,
       recordConnectionUse: oauthStore.recordUse,

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { apiError, unexpectedError } from "@/lib/api-errors";
 import { errorMessage } from "@/lib/api-client";
 import {
+  bearerToken,
   signInWithToken,
   type SignInDeps,
   type TokenSignIn,
@@ -13,6 +14,12 @@ import {
 import type { ApiUser } from "@/lib/auth";
 import { searchSnippets, type AiSearchDeps } from "@/lib/ai-search";
 import { LANGUAGES } from "@/lib/field-limits";
+import { bearerChallenge } from "@/lib/oauth-metadata";
+import {
+  ACCESS_TOKEN_PREFIX,
+  REFRESH_TOKEN_PREFIX,
+  type OAuthServer,
+} from "@/lib/oauth-server";
 import type { OAuthStore } from "@/lib/oauth-store";
 import { createSnippet, getSnippet, type SnippetStore } from "@/lib/snippets";
 import { shouldRecordUse } from "@/lib/token-last-used";
@@ -36,6 +43,11 @@ export type McpDeps = SignInDeps & {
   /** The same for an app connected through OAuth. */
   recordConnectionUse: OAuthStore["recordUse"];
   /**
+   * Snippr's own addresses, for the `401` to point an app at. A function,
+   * like `oauthResource`, so it's only read when a request is refused.
+   */
+  oauthServer: () => OAuthServer;
+  /**
    * Runs work once the response has been sent, so the client never waits
    * on it. `after` from next/server in the route; tests pass their own.
    */
@@ -56,13 +68,7 @@ export async function handleMcpRequest(
 ): Promise<Response> {
   const now = (deps.now ?? (() => new Date()))();
   const signIn = await signInWithToken(deps, req, now);
-  if (!signIn) {
-    return apiError(
-      401,
-      "That token doesn't work. Make a new one on snippr.dev/connect.",
-      { "WWW-Authenticate": 'Bearer realm="snippr"' },
-    );
-  }
+  if (!signIn) return refused(deps, req);
   const { user } = signIn;
   recordUseLater(deps, signIn, now);
 
@@ -72,6 +78,37 @@ export async function handleMcpRequest(
   });
   await mcpServer(deps, user).connect(transport);
   return transport.handleRequest(req);
+}
+
+/**
+ * The `401` for a request with no token, or one that doesn't work. Its
+ * `WWW-Authenticate` header is where discovery starts: it tells an app where
+ * to read how to connect (src/lib/oauth-metadata.ts, docs/adr/0093). A
+ * client that sent a personal token ignores that and shows the message.
+ *
+ * The message depends on the kind of token. A personal one that fails was
+ * revoked or mistyped, so the fix is a new one. An app's access token runs
+ * out every hour and is refreshed, and one whose app was disconnected needs
+ * connecting again, so a new personal token is the wrong advice there. The
+ * same goes for a refresh token sent here by mistake.
+ */
+function refused(deps: McpDeps, req: Request): Response {
+  const token = bearerToken(req);
+  const fromApp =
+    !!token &&
+    (token.startsWith(ACCESS_TOKEN_PREFIX) ||
+      token.startsWith(REFRESH_TOKEN_PREFIX));
+  return apiError(
+    401,
+    fromApp
+      ? "That access token has run out, or its app was disconnected. Refresh it, or connect the app again."
+      : "That token doesn't work. Make a new one on snippr.dev/connect.",
+    {
+      "WWW-Authenticate": bearerChallenge(deps.oauthServer(), {
+        tokenSent: token !== null,
+      }),
+    },
+  );
 }
 
 /**
