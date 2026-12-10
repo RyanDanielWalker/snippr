@@ -34,9 +34,23 @@ export type OAuthServer = {
 /**
  * Read from NEXTAUTH_URL, never from the request's Host header, which a
  * client can set to anything.
+ *
+ * The MCP spec says every authorization server endpoint MUST be HTTPS. Every
+ * address an app is given comes from here, so this is where that holds: plain
+ * HTTP is accepted only for this computer, which is how `npm run dev` and the
+ * end-to-end build run. Anything else throws, so a production deploy with an
+ * `http://` address fails loudly instead of handing out codes over it.
  */
 export function oauthServer(env: { NEXTAUTH_URL?: string }): OAuthServer {
   if (!env.NEXTAUTH_URL) throw new Error("NEXTAUTH_URL is not set");
-  const issuer = new URL(env.NEXTAUTH_URL).origin;
+  const url = new URL(env.NEXTAUTH_URL);
+  const onThisComputer = ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (
+    url.protocol !== "https:" &&
+    !(url.protocol === "http:" && onThisComputer)
+  ) {
+    throw new Error("NEXTAUTH_URL must be https, except on localhost");
+  }
+  const issuer = url.origin;
   return { issuer, resource: `${issuer}/api/mcp` };
 }
