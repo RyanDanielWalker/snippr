@@ -13,7 +13,7 @@ import { useKeepFocus } from "@/components/useKeepFocus";
 import { callApi } from "@/lib/api-client";
 import { unavailableButton } from "@/lib/unavailable-button";
 import { TOKEN_NAME_MAX } from "@/lib/field-limits";
-import { clientSetups } from "@/lib/mcp-config";
+import { clientSetups, MCP_URL } from "@/lib/mcp-config";
 
 /** A token or a connected app, as its row on the page shows it. */
 type Row = {
@@ -82,6 +82,14 @@ export default function ConnectClient({
           Claude Code, Cursor, and other MCP clients can search your snippets,
           read one, and save new ones. Make a token, paste it into the client,
           and it works as you. Revoke it here when you&apos;re done with it.
+        </p>
+        {/* Apps that speak OAuth find the consent page from /api/mcp's 401
+            (docs/adr/0093), so all they need is the address. */}
+        <p className="text-fg-muted">
+          Some apps don&apos;t need a token. Give them{" "}
+          <code className="font-mono text-fg wrap-anywhere">{MCP_URL}</code>{" "}
+          with no header, and Snippr asks you to Allow them. They show up under
+          Connected apps.
         </p>
 
         {isGuest ? (
