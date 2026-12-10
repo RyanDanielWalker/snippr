@@ -328,7 +328,7 @@ erDiagram
 
 ### OAuth connections
 
-1.9 adds OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). It has seven pieces: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"), the Connect page's list of connected apps with Disconnect, and discovery, which is how an app finds all of the above from `/api/mcp`'s address alone ("Discovery", under "MCP server"). `e2e/oauth.spec.ts` runs the whole path, from discovery to Disconnect. Connecting the real claude.ai and Claude Code to snippr.dev is still to be tried, once this is deployed (see the roadmap).
+1.9 added OAuth, so that claude.ai can connect to Snippr with an Allow button instead of a copied token ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). It has seven pieces: the tables with their store (`src/lib/oauth-store.ts`), the check on which apps may ask (`src/lib/oauth-clients.ts`), the consent page with Allow and Deny (`/oauth/authorize`), the token endpoint (`/api/oauth/token`), `/api/mcp` accepting the tokens it gives out ("Two kinds of token", under "MCP server"), the Connect page's list of connected apps with Disconnect, and discovery, which is how an app finds all of the above from `/api/mcp`'s address alone ("Discovery", under "MCP server"). `e2e/oauth.spec.ts` runs the whole path, from discovery to Disconnect. The real claude.ai and Claude Code both connected to snippr.dev on 2026-12-10, the first try after the deploy, with no change to the trusted hosts (the roadmap's 1.9 section has the details).
 
 There are three tables, each below the one before:
 
@@ -482,7 +482,7 @@ The consent page says you can disconnect the app on the Connect page, with a lin
 
 #### Checked against the spec
 
-Snippr runs its own authorization server, so a mistake in it could hand someone access to another person's library ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md), decision 1). The answer 0093 gave was a test for every rule it relies on. Before 1.9's release, every server-side MUST was read from two sources and matched to a test. A *MUST* is the word standards use for a rule that isn't optional. *SHOULD* is a strong recommendation that can be skipped for a stated reason.
+Snippr runs its own authorization server, so a mistake in it could hand someone access to another person's library ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md), decision 1). The answer 0093 gave was a test for every rule it relies on. Before 1.9's release, every server-side MUST was read from the sources below and matched to a test. A *MUST* is the word standards use for a rule that isn't optional. *SHOULD* is a strong recommendation that can be skipped for a stated reason.
 
 The sources, read on 2026-12-10:
 
