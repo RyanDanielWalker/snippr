@@ -3,6 +3,7 @@ import { hashToken } from "@/lib/api-tokens";
 import type { ApiUser } from "@/lib/auth";
 import {
   checkClient,
+  isLoopback,
   type ClientDeps,
   type ClientRefusal,
   type TrustedClient,
@@ -154,6 +155,18 @@ function sendBack(
   // a code came from the one it asked.
   url.searchParams.set("iss", server.issuer);
   return url.href;
+}
+
+/**
+ * The host the consent page names as where the answer goes, or null for a
+ * program on this computer, which the page describes in words instead. The
+ * MCP spec says the page MUST show the return address's host, so you can
+ * tell when a link would send your code somewhere you don't expect. The port
+ * is part of the host, so `https://claude.ai:8443/...` doesn't pass as
+ * claude.ai. For `localhost`, a host and port say nothing to most people.
+ */
+export function returnHost(redirectUri: string): string | null {
+  return isLoopback(redirectUri) ? null : new URL(redirectUri).host;
 }
 
 export type AnswerDeps = CheckDeps & {

@@ -8,13 +8,10 @@ import { authOptions } from "@/lib/auth";
 import {
   CONNECTION_CAP,
   checkRequest,
+  returnHost,
   type AuthorizeRequest,
 } from "@/lib/oauth-authorize";
-import {
-  isLoopback,
-  testClientHost,
-  type ClientRefusal,
-} from "@/lib/oauth-clients";
+import { testClientHost, type ClientRefusal } from "@/lib/oauth-clients";
 import { AUTHORIZE_PATH, oauthServer } from "@/lib/oauth-server";
 import { oauthStore } from "@/lib/oauth-store";
 import { loginPath } from "@/lib/return-path";
@@ -118,16 +115,14 @@ const link = "text-fg underline underline-offset-4 hover:text-accent-text";
 
 /** The MCP spec requires showing where the answer will be sent. */
 function whereItGoes({ redirectUri }: AuthorizeRequest): ReactNode {
-  if (isLoopback(redirectUri)) {
+  const host = returnHost(redirectUri);
+  if (host === null) {
     return "It will send you back to a program on this computer. If you didn't just start connecting one, press Deny.";
   }
   return (
     <>
       It will send you back to{" "}
-      <strong className="text-fg wrap-anywhere">
-        {new URL(redirectUri).host}
-      </strong>
-      .
+      <strong className="text-fg wrap-anywhere">{host}</strong>.
     </>
   );
 }

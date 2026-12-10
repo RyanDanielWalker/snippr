@@ -5,6 +5,7 @@ import {
   CONNECTION_CAP,
   answerRequest,
   checkRequest,
+  returnHost,
 } from "./oauth-authorize";
 import type { NewConnection } from "./oauth-store";
 
@@ -310,5 +311,32 @@ describe.each(["allow", "deny"] as const)("%s, checked again", (answer) => {
     expect(await answerRequest(deps, me, new URLSearchParams(), answer)).toBe(
       "/oauth/authorize?",
     );
+  });
+});
+
+// MCP authorization spec, "Localhost Redirect URI Risks": the consent page
+// MUST clearly display the redirect URI's hostname.
+describe("returnHost", () => {
+  it.each([
+    [
+      "claude.ai's own page",
+      "https://claude.ai/api/mcp/auth_callback",
+      "claude.ai",
+    ],
+    [
+      "a port, which stays",
+      "https://claude.ai:8443/callback",
+      "claude.ai:8443",
+    ],
+    ["another site", "https://evil.example/claude.ai", "evil.example"],
+  ])("names the host for %s", (_, uri, host) => {
+    expect(returnHost(uri)).toBe(host);
+  });
+
+  it.each([
+    "http://localhost:3118/callback",
+    "http://127.0.0.1:50211/callback",
+  ])("says this computer, in words, for %s", (uri) => {
+    expect(returnHost(uri)).toBeNull();
   });
 });
