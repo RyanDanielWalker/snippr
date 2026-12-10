@@ -410,7 +410,7 @@ The code lasts 60 seconds. `state` is the app's own value, returned untouched so
 
 **Coming back after signing in.** The consent page sends you to `/login?returnTo=/oauth/authorize?...`. Anyone can write a link to the login page, so `returnPath` (`src/lib/return-path.ts`) accepts that one path and sends everything else to the dashboard. Without it, `/login?returnTo=https://evil.example` would be an *open redirect*: a link that starts with snippr.dev and ends up somewhere else. If GitHub or Google refuses the sign-in, NextAuth comes back to `/login` without `returnTo`, so a second try leads to the dashboard and you start again from the app.
 
-**Snippr's own address comes from `NEXTAUTH_URL`** (`src/lib/oauth-server.ts`), never from the request. A request says which host it's for in its `Host` header, and a client can write anything there.
+**Snippr's own address comes from `NEXTAUTH_URL`** (`src/lib/oauth-server.ts`), never from the request. A request says which host it's for in its `Host` header, and a client can write anything there. It must be HTTPS, as the MCP spec says every authorization server address must be. Plain HTTP is accepted only on `localhost` or `127.0.0.1`, where `npm run dev` and the end-to-end build run, and anything else throws.
 
 #### Trading a code for tokens
 
@@ -479,6 +479,69 @@ Like `/api/tokens`, the route only accepts a browser session. An app can't disco
 The consent page says you can disconnect the app on the Connect page, with a link that opens in a new tab so the request on the consent page isn't lost.
 
 `oauth-connections.test.ts` checks the `401`, the `400`s, and the `403`s against a fake store. `e2e/connect.spec.ts` seeds two connected apps, disconnects both from the keyboard, checks where focus lands each time, and checks that each app's access token is refused at `/api/mcp` once its row is gone, while the other's still works.
+
+#### Checked against the spec
+
+Snippr runs its own authorization server, so a mistake in it could hand someone access to another person's library ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md), decision 1). The answer 0093 gave was a test for every rule it relies on. Before 1.9's release, every server-side MUST was read from two sources and matched to a test. A *MUST* is the word standards use for a rule that isn't optional. *SHOULD* is a strong recommendation that can be skipped for a stated reason.
+
+The sources, read on 2026-12-10:
+
+- **The MCP authorization spec, version 2026-07-28** ([modelcontextprotocol.io](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)), with the four pages it makes binding: Security Considerations, Authorization Server Discovery, Client Registration, and its section on Client ID Metadata Documents. Below, "Spec" means the main page, and the others go by their names.
+- **The MCP security best practices** ([modelcontextprotocol.io](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices)), which the spec links to for consent pages. Below, "Security best practices".
+- **Anthropic's connector docs**, [Authentication](https://claude.com/docs/connectors/building/authentication) and [Troubleshooting](https://claude.com/docs/connectors/building/troubleshooting). These describe what claude.ai and Claude Code actually do, which is sometimes stricter than the spec. Below they're "Anthropic".
+
+The review found three rules with nothing holding them, and each now has a test. Every authorization server address must be HTTPS. That was true only because production's `NEXTAUTH_URL` is, so `oauthServer` now refuses anything else outside localhost. The consent page must show where it sends you, and that logic moved from the page into `returnHost`, where a test can reach it. And the MCP server must never pass a client's token on, which `mcp.test.ts` now checks against the one outside call a tool makes: Claude's.
+
+| Rule (a MUST unless it says otherwise) | Source | Tests |
+| --- | --- | --- |
+| **Discovery** | | |
+| `/api/mcp` publishes protected resource metadata (RFC 9728) | Spec, "Overview"; Discovery | `oauth-metadata.test.ts`: "names /api/mcp and the server that hands out its tokens", "lives where RFC 9728 puts it for a resource with a path"; `e2e/oauth.spec.ts`: "an app finds OAuth, connects, refreshes, and is disconnected" |
+| It lists at least one authorization server, and the first is the one Claude uses | Discovery; Anthropic | "names /api/mcp and the server that hands out its tokens" |
+| Its `resource` equals the connector address exactly | Anthropic | the same, and `e2e/oauth.spec.ts`'s `discover` |
+| A request without a working token gets `401` with `resource_metadata` in `WWW-Authenticate`. Anthropic needs the `401`: a header on a `200` is ignored | Discovery; Anthropic | `mcp.test.ts`: "is 401 pointing at the resource metadata without a token" |
+| The authorization server publishes its metadata (RFC 8414) | Spec, "Overview" | `oauth-metadata.test.ts`: "lists the endpoints and what they support", "finds the token endpoint from /api/mcp's address alone" |
+| The metadata's `issuer` is the address clients built its URL from | Discovery | "names the issuer the resource metadata points to", and the two SDK discovery tests |
+| `code_challenge_methods_supported` lists `S256`, or clients stop | Security Considerations; Anthropic | "lists the endpoints and what they support" |
+| A server that sends `iss` advertises `authorization_response_iss_parameter_supported` | Spec, "Authorization Response Validation" | "lists the endpoints and what they support" |
+| Claude picks a client document only if the metadata has both `client_id_metadata_document_supported` and `none` | Anthropic | "lists the endpoints and what they support" |
+| **Which apps may ask** | | |
+| The fetched document's `client_id` equals its address exactly | Client Registration | `oauth-clients.test.ts`: "refuses %s" (another app's client_id) |
+| The document is JSON with its required fields | Client Registration | "refuses text that isn't JSON", "refuses %s" |
+| Fetching documents considers server-side request forgery | Security Considerations | "refuses a host that isn't on the list: %s", "doesn't follow a redirect, even to a good document", "gives up on a server that never answers", "reads a document exactly at the size limit, and refuses one byte more" |
+| **Where the answer goes** | | |
+| The return address matches one in the app's document exactly, except a loopback address's port, which RFC 8252 and Anthropic say to ignore | Client Registration; Security Considerations, "Open Redirection"; Anthropic | "refuses an https one that differs by %s", "refuses a localhost one with %s", "accepts %s for a program on this computer" |
+| A return address is HTTPS or on this computer | Security Considerations, "Communication Security" | "refuses %s even when the document lists it" |
+| claude.ai's `https://claude.ai/api/mcp/auth_callback` and Claude Code's loopback address on any port, as `localhost` or `127.0.0.1`, both work | Anthropic | "accepts Claude Code's real document, on whatever port it picked", "accepts one with only the three required fields" |
+| Nobody is redirected to an address that isn't trusted | Security Considerations, "Open Redirection" | `oauth-authorize.test.ts`: "refuses %s without a redirect", "never goes to a return address that isn't the app's"; `e2e/oauth.spec.ts`: "an app Snippr doesn't know gets an error page" |
+| The consent page clearly shows the return address's host | Security Considerations, "Localhost Redirect URI Risks" | `oauth-authorize.test.ts`: "names the host for %s", "says this computer, in words, for %s"; `e2e/oauth.spec.ts`'s `connect` |
+| **Codes and tokens** | | |
+| Every authorization server address is HTTPS | Security Considerations, "Communication Security" | `oauth-server.test.ts`: "refuses %s, which isn't https or this computer" |
+| PKCE with S256, checked against the verifier | OAuth 2.1, via Spec; Anthropic | `oauth-authorize.test.ts`: "tells the app about %s" (no challenge, plain); `oauth-tokens.test.ts`: "accepts RFC 7636's example, and nothing else" |
+| A code works once and runs out | OAuth 2.1, via Spec | `oauth-store.db.test.ts`: "refuses a used code, and still finds it so the reuse shows", "refuses a code at the moment it expires" |
+| Refresh tokens are rotated for public clients, and the new one comes in the same answer that ends the old | Security Considerations, "Token Theft"; Anthropic | `oauth-tokens.test.ts`: "answers with a new pair and stores only their hashes"; `e2e/oauth.spec.ts`: both of its first two tests |
+| A refresh token that no longer works gets `invalid_grant` | Anthropic | `oauth-tokens.test.ts`: "refuses a made-up one, and another app's"; `e2e/oauth.spec.ts` |
+| The token endpoint takes `application/x-www-form-urlencoded` | Anthropic | "refuses anything but a form", "reads the content type in any case, with or without a charset" |
+| Tokens are stored safely | Security Considerations, "Token Theft" | "answers with a new pair and stores only their hashes"; `oauth-authorize.test.ts`: "stores a code as its hash and sends the code to the app" |
+| **`/api/mcp`** | | |
+| Access tokens are checked: an unknown or expired one is refused | Spec, "Token Handling" | `api-tokens.test.ts`: "is null for one that isn't stored, like after a disconnect", "refuses one at the moment it expires" |
+| A token must have been issued for `/api/mcp` (the audience check) | Spec, "Token Handling"; Security Considerations | "refuses one issued for another address" |
+| An invalid or expired token gets `401` | Spec, "Token Handling" | `mcp.test.ts`: "is 401 for an app's expired token, so the app refreshes", "is 401 for a token that doesn't exist, and says to make one" |
+| No other kind of token is accepted | Spec, "Token Handling" | `api-tokens.test.ts`: "refuses a refresh token, without looking it up", "doesn't look up something that isn't a Snippr token" |
+| A client's token is never passed on | Security Considerations, "Access Token Privilege Restriction" | `mcp.test.ts`: "never hands %s on, even to Claude" |
+| **The consent page** (the spec's rules here bind *proxy* servers, which pass sign-in on to another company's server; Snippr isn't one, but 0093 follows them) | | |
+| The page can't be shown in another site's frame | Security best practices, "Consent UI Requirements" | `security-headers.test.ts`: "refuses to be framed by any site" |
+| Allow can't be pressed from another site | Security best practices | Next.js checks a Server Action came from our own pages. That's Next's code, not tested here |
+
+**Not tested here, and why.** Three of Anthropic's requirements are about the deployment, not the code. Claude gives discovery and the token endpoint 10 seconds to answer, and a refresh 30. Snippr's token endpoint makes a few indexed queries, but only real traffic shows real times. Requests come from `160.79.104.0/21`, so nothing in front of Vercel may block that range. And snippr.dev needs an IPv4 address, since connectors don't use IPv6 alone. All three are covered by Ryan's check on the roadmap: connecting claude.ai and Claude Code to snippr.dev.
+
+**Not applicable.** Rules about scope hierarchies and `403 insufficient_scope` assume more than one scope, and Snippr has one. Rules for OpenID Connect discovery apply to servers that publish that instead of RFC 8414. Rules for Dynamic Client Registration apply to servers with a registration endpoint, and Snippr has none. The proxy rules about storing consent in cookies and `state` values apply to a server that sends you on to another company's sign-in. Rules that bind the client, like sending `resource` or checking `iss`, are the app's to follow.
+
+**SHOULDs Snippr doesn't follow:**
+
+- **Accepting capitals in `resource`'s scheme and host** (Spec, "Canonical Server URI"). Snippr compares `resource` letter for letter, so `HTTPS://snippr.dev/api/mcp` gets `invalid_target`. claude.ai and Claude Code send the lowercase form the spec calls canonical, so an exact match costs nothing in practice and is one less thing to get wrong.
+- **Caching client documents by their HTTP cache headers** (Client Registration). Snippr fetches the document each time the consent page asks, so a change to it counts straight away. The cost is one small request per visit to the consent page, by a person.
+
+The SHOULDs it does follow: `scope` in the `401`, no `offline_access` in `scopes_supported`, `iss` on error answers as well as codes, access tokens that last an hour, and a warning on the consent page for a program on this computer.
 
 ### Recently deleted
 
@@ -931,11 +994,11 @@ src/
 │   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
-│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit (tested)
+│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit; the host it names (tested)
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses, and the test build's one extra host (tested)
 │   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
 │   ├── oauth-metadata.ts       Discovery: the two metadata documents and the 401's WWW-Authenticate header (tested, also with the SDK's own client)
-│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, its paths, its one scope, and its tokens' prefixes (tested)
+│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, HTTPS outside localhost, its paths, its one scope, and its tokens' prefixes (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
