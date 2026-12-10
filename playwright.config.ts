@@ -4,6 +4,7 @@ import {
   type PlaywrightTestConfig,
 } from "@playwright/test";
 import { e2eDatabase } from "./scripts/e2e-guard.mjs";
+import { FAKE_APP_PORT } from "./e2e/fake-oauth-app";
 
 // End-to-end tests run a production build against their own local database,
 // wiped before every run (docs/adr/0019). Port 3100 so a dev server on 3000
@@ -51,6 +52,16 @@ const fakeClaudeEnv = {
   ANTHROPIC_API_KEY: "sk-ant-fake-e2e-only",
 };
 
+/**
+ * The one extra app the consent page trusts on the test build: the fake
+ * that e2e/oauth.spec.ts starts (e2e/fake-oauth-app.ts, ADR 0093).
+ * testClientHost in src/lib/oauth-clients.ts accepts only localhost here,
+ * and only when the app itself runs on localhost.
+ */
+const fakeAppEnv = {
+  OAUTH_TEST_CLIENT_HOST: `localhost:${FAKE_APP_PORT}`,
+};
+
 export default defineConfig({
   testDir: "e2e",
   // One flow that shares a database; nothing to gain from parallel workers.
@@ -71,6 +82,9 @@ export default defineConfig({
       // stray process on the port might not be the fake at all.
       reuseExistingServer: false,
     },
-    { ...appServer, env: { ...appServer.env, ...fakeClaudeEnv } },
+    {
+      ...appServer,
+      env: { ...appServer.env, ...fakeClaudeEnv, ...fakeAppEnv },
+    },
   ],
 });
