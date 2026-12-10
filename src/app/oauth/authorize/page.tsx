@@ -10,7 +10,11 @@ import {
   checkRequest,
   type AuthorizeRequest,
 } from "@/lib/oauth-authorize";
-import { isLoopback, type ClientRefusal } from "@/lib/oauth-clients";
+import {
+  isLoopback,
+  testClientHost,
+  type ClientRefusal,
+} from "@/lib/oauth-clients";
 import { AUTHORIZE_PATH, oauthServer } from "@/lib/oauth-server";
 import { oauthStore } from "@/lib/oauth-store";
 import { loginPath } from "@/lib/return-path";
@@ -53,7 +57,11 @@ export default async function AuthorizePage({
   }
 
   const checked = await checkRequest(
-    { fetch, server: oauthServer(process.env) },
+    {
+      fetch,
+      server: oauthServer(process.env),
+      testClientHost: testClientHost(process.env),
+    },
     params,
   );
   if (checked.kind === "send-back") redirect(checked.url);

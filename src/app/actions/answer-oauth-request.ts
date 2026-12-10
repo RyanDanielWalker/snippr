@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { answerRequest } from "@/lib/oauth-authorize";
+import { testClientHost } from "@/lib/oauth-clients";
 import { oauthServer } from "@/lib/oauth-server";
 import { oauthStore } from "@/lib/oauth-store";
 
@@ -24,7 +25,12 @@ export async function denyAction(form: FormData) {
 async function answer(form: FormData, choice: "allow" | "deny") {
   const request = form.get("request");
   const next = await answerRequest(
-    { fetch, server: oauthServer(process.env), store: oauthStore },
+    {
+      fetch,
+      server: oauthServer(process.env),
+      store: oauthStore,
+      testClientHost: testClientHost(process.env),
+    },
     await currentUser(),
     new URLSearchParams(typeof request === "string" ? request : ""),
     choice,

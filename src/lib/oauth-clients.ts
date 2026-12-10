@@ -62,7 +62,39 @@ export type ClientDeps = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   log?: (...args: unknown[]) => void;
   timeoutMs?: number;
+  /** The end-to-end build's fake app, from `testClientHost`. Never set in production. */
+  testClientHost?: string;
 };
+
+/**
+ * One more trusted host, for the end-to-end tests only (docs/adr/0093,
+ * "Tests"). They run a real build, so the consent page has to fetch a real
+ * client document, and claude.ai's can't be used: its return addresses lead
+ * to Claude Code or claude.ai, not to the test. So the test serves its own
+ * at `http://localhost:<port>`, and playwright.config.ts names that host in
+ * OAUTH_TEST_CLIENT_HOST.
+ *
+ * Client ids must be HTTPS, so this is the one place plain HTTP gets
+ * through. Two guards keep it to a test build: the value must be `localhost`
+ * and a port, and Snippr itself must be running on localhost, which
+ * NEXTAUTH_URL says. A value that breaks either rule is a mistake in the
+ * configuration, so it throws instead of being ignored.
+ */
+export function testClientHost(env: {
+  OAUTH_TEST_CLIENT_HOST?: string;
+  NEXTAUTH_URL?: string;
+}): string | undefined {
+  const host = env.OAUTH_TEST_CLIENT_HOST;
+  if (!host) return undefined;
+  if (!/^localhost:\d+$/.test(host)) {
+    throw new Error("OAUTH_TEST_CLIENT_HOST must be localhost and a port");
+  }
+  const self = env.NEXTAUTH_URL;
+  if (!self || !URL.canParse(self) || new URL(self).hostname !== "localhost") {
+    throw new Error("OAUTH_TEST_CLIENT_HOST is only for a build on localhost");
+  }
+  return host;
+}
 
 /** Stops a check, with the reason for the page and the detail for the log. */
 class Refused extends Error {
@@ -85,7 +117,7 @@ export async function checkClient(
   redirectUri: string,
 ): Promise<ClientCheck> {
   try {
-    checkClientId(clientId);
+    checkClientId(clientId, deps.testClientHost);
     const document = parseDocument(await fetchDocument(deps, clientId));
     checkDocument(document, clientId);
     checkRedirectUri(document.redirect_uris, redirectUri);
@@ -104,12 +136,15 @@ export async function checkClient(
   }
 }
 
-function checkClientId(clientId: string): void {
+function checkClientId(clientId: string, testHost?: string): void {
   const refuse = (detail: string) => new Refused("invalid-client-id", detail);
 
   if (!URL.canParse(clientId)) throw refuse("not a URL");
   const url = new URL(clientId);
-  if (url.protocol !== "https:") throw refuse("not https");
+  // Only on the end-to-end build: see testClientHost.
+  const onTestHost =
+    testHost !== undefined && url.protocol === "http:" && url.host === testHost;
+  if (url.protocol !== "https:" && !onTestHost) throw refuse("not https");
   if (url.username || url.password) throw refuse("has a username or password");
   if (clientId.includes("#")) throw refuse("has a fragment");
   if (url.pathname === "/") throw refuse("has no path");
@@ -120,7 +155,7 @@ function checkClientId(clientId: string): void {
   if (url.href !== clientId) throw refuse("not in its normal form");
 
   // `host` includes a port, unless it's the usual 443.
-  if (!TRUSTED_CLIENT_HOSTS.includes(url.host)) {
+  if (!TRUSTED_CLIENT_HOSTS.includes(url.host) && !onTestHost) {
     throw new Refused("untrusted-host", `${url.host} is not on the list`);
   }
 }

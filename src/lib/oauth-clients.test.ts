@@ -6,6 +6,7 @@ import {
   CLIENT_NAME_MAX,
   checkClient,
   isLoopback,
+  testClientHost,
   type ClientDeps,
 } from "./oauth-clients";
 
@@ -354,6 +355,98 @@ describe("the return address", () => {
   ])("refuses %s even when the document lists it", async (_, uri) => {
     expect(await check([uri], uri)).toEqual(refused("invalid-redirect-uri"));
   });
+});
+
+// The end-to-end build's fake app (docs/adr/0093, "Tests").
+describe("the test build's extra host", () => {
+  const TEST_APP = "http://localhost:3102/client.json";
+  const TEST_CALLBACK = "http://localhost:3102/callback";
+  const testApp = {
+    client_id: TEST_APP,
+    client_name: "Test App",
+    redirect_uris: [TEST_CALLBACK],
+  };
+
+  it("accepts the fake app over plain HTTP when its host is named", async () => {
+    const deps = { ...serving(testApp), testClientHost: "localhost:3102" };
+    expect(await checkClient(deps, TEST_APP, TEST_CALLBACK)).toEqual({
+      ok: true,
+      client: { id: TEST_APP, name: "Test App" },
+    });
+  });
+
+  it("refuses it when the host isn't named, as in production", async () => {
+    const deps = serving(testApp);
+    expect(await checkClient(deps, TEST_APP, TEST_CALLBACK)).toEqual(
+      refused("invalid-client-id"),
+    );
+    expect(deps.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another port", "http://localhost:3103/client.json"],
+    ["another host", "http://127.0.0.1:3102/client.json"],
+    ["HTTPS on another host", "https://localhost/client.json"],
+  ])("trusts nothing else: %s", async (_, clientId) => {
+    const deps = {
+      ...serving({ ...testApp, client_id: clientId }),
+      testClientHost: "localhost:3102",
+    };
+    const result = await checkClient(deps, clientId, TEST_CALLBACK);
+    expect(result.ok).toBe(false);
+    expect(deps.fetch).not.toHaveBeenCalled();
+  });
+
+  it("still holds claude.ai to HTTPS", async () => {
+    const clientId = "http://claude.ai/oauth/client";
+    const deps = {
+      ...serving({ ...hosted, client_id: clientId }),
+      testClientHost: "localhost:3102",
+    };
+    expect(await checkClient(deps, clientId, HOSTED_CALLBACK)).toEqual(
+      refused("invalid-client-id"),
+    );
+  });
+});
+
+describe("testClientHost", () => {
+  const local = "http://localhost:3100";
+
+  it("is nothing when the variable isn't set", () => {
+    expect(testClientHost({ NEXTAUTH_URL: "https://snippr.dev" })).toBe(
+      undefined,
+    );
+  });
+
+  it("reads localhost and a port on a build running on localhost", () => {
+    expect(
+      testClientHost({
+        OAUTH_TEST_CLIENT_HOST: "localhost:3102",
+        NEXTAUTH_URL: local,
+      }),
+    ).toBe("localhost:3102");
+  });
+
+  it.each(["claude.ai", "evil.example:3102", "localhost", "127.0.0.1:3102"])(
+    "throws for %s, which isn't localhost and a port",
+    (host) => {
+      expect(() =>
+        testClientHost({ OAUTH_TEST_CLIENT_HOST: host, NEXTAUTH_URL: local }),
+      ).toThrow("localhost and a port");
+    },
+  );
+
+  it.each([["https://snippr.dev"], [undefined]])(
+    "throws on a build that isn't on localhost: %s",
+    (NEXTAUTH_URL) => {
+      expect(() =>
+        testClientHost({
+          OAUTH_TEST_CLIENT_HOST: "localhost:3102",
+          NEXTAUTH_URL,
+        }),
+      ).toThrow("only for a build on localhost");
+    },
+  );
 });
 
 describe("isLoopback", () => {
