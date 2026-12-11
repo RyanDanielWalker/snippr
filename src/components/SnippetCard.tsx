@@ -22,6 +22,7 @@ export default function SnippetCard({
   folders,
   moving = false,
   now,
+  isGuest,
   onMove,
   previewOpen,
   onPreviewChange,
@@ -35,6 +36,8 @@ export default function SnippetCard({
    * browser's clock, so the server's HTML and the first render agree.
    */
   now: number;
+  /** A demo guest's deleted cards have no countdown (`goneIn`). */
+  isGuest: boolean;
   /**
    * Moves the snippet to a drop target's id, the way a drag does. Without
    * it, or with no folders, the card has no Move button.
@@ -50,6 +53,9 @@ export default function SnippetCard({
   const { copy, copied } = useCopy(snippet.code);
   const isArchived = Boolean(snippet.archivedAt);
   const isDeleted = Boolean(snippet.deletedAt);
+  const countdown = snippet.deletedAt
+    ? goneIn(snippet.deletedAt, now, isGuest)
+    : null;
   // In Recently deleted, Delete purges it for good (docs/adr/0067).
   const del = useDeleteSnippet(snippet.id, undefined, isDeleted);
   const archive = useArchiveSnippet(snippet.id, isArchived);
@@ -162,9 +168,9 @@ export default function SnippetCard({
             )}
             {isDeleted ? (
               <>
-                <p className="text-xs text-fg-subtle">
-                  {goneIn(snippet.deletedAt!, now)}
-                </p>
+                {countdown && (
+                  <p className="text-xs text-fg-subtle">{countdown}</p>
+                )}
                 {/* Delete forever sits alone on the far side, like Delete. */}
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-4">

@@ -819,6 +819,7 @@ export default function DashboardClient({
                       folders={folders}
                       moving={movingIds.has(snippet.id)}
                       now={now}
+                      isGuest={user.isGuest}
                       onMove={(targetId) => moveSnippet(snippet, targetId)}
                       previewOpen={previewId === snippet.id}
                       onPreviewChange={(open) =>

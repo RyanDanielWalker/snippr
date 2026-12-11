@@ -583,7 +583,7 @@ What happens to a deleted snippet:
 
 The line below it names the sidebar row to open, and only a row that's there, since Archive and Recently deleted hide at zero. The two that mention deleted snippets also say they're kept for 30 days, from `TRASH_DAYS`, because those are the ones with a deadline. A demo guest doesn't get that sentence: the whole demo is deleted after 24 hours, and the banner on the same page says so. All four offer a New snippet button while there's room. Until 1.9.2 only the archive was checked. So deleting your last snippet said "Your library is empty. Start with the code you keep rewriting.", as if you'd never saved anything.
 
-The countdown on each card ("Gone in 12 days", `goneIn`) is worked out from a time the page passes to `DashboardClient` as `now`. If each render read its own clock, the server's HTML and the browser's first render could disagree around a day boundary, and React would complain that the markup didn't match (see "hydrates" above).
+The countdown on each card ("Gone in 12 days", `goneIn`) is worked out from a time the page passes to `DashboardClient` as `now`. If each render read its own clock, the server's HTML and the browser's first render could disagree around a day boundary, and React would complain that the markup didn't match (see "hydrates" above). A demo guest's cards have no countdown, for the same reason the empty dashboard doesn't give them 30 days: `goneIn` takes `isGuest` and returns `null`. Until 1.9.2 a guest read "Gone in 30 days" under a banner that said 24 hours. Counting down to the end of the demo instead was the other choice. But the banner already gives that deadline, and every card would repeat it.
 
 ## Authentication
 
@@ -951,7 +951,7 @@ src/
 │   ├── useConfirmPress.ts      Press twice to confirm, for a folder's Delete, Delete forever, Empty, Revoke, and Disconnect (rules in lib/confirm-press.ts)
 │   ├── useDragHint.ts          The toast when someone tries to drag an archived or deleted card: follows a mouse press past DRAG_DISTANCE, once per press, and swallows the click that ends it (rules in lib/drag-hint.ts)
 │   ├── useDisclosureMenu.ts    A button that opens a list: focus, arrow keys, Escape, click outside, and clicks inside that don't move focus (Safari); for Move, Theme, and a folder's ⋯
-│   ├── SnippetCard.tsx         Draggable card with edit, move, copy, archive, and delete; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview, whose open state the dashboard keeps; an archived or deleted card doesn't drag and says why when someone tries
+│   ├── SnippetCard.tsx         Draggable card with edit, move, copy, archive, and delete; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview, whose open state the dashboard keeps; an archived or deleted card doesn't drag and says why when someone tries (tested: a deleted card's countdown for a member, and none for a guest)
 │   ├── CommandPalette.tsx      The ⌘K palette: a combobox dialog whose arrow keys move a highlight while focus stays in the text box
 │   ├── ShortcutsDialog.tsx     The list of keyboard shortcuts, opened with ? or from the palette
 │   ├── useShortcuts.ts         Listens for the dashboard's shortcuts; useIsApple, which says ⌘ or Ctrl

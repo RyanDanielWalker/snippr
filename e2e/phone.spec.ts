@@ -353,7 +353,7 @@ test("a snippet can be deleted from its card, preview, or edit form, undone, the
   await page.unroute("**/api/snippets");
   await expectFocusedAfterClick(page, next);
 
-  // All three wait in Recently deleted, newest first, with their 30 days.
+  // All three wait in Recently deleted, newest first.
   const sidebar = page.locator("aside");
   const trashRow = sidebar.getByRole("button", { name: /^Recently deleted/ });
   await page.getByRole("button", { name: "Folders", exact: true }).click();
@@ -364,7 +364,9 @@ test("a snippet can be deleted from its card, preview, or edit form, undone, the
   ).toBeVisible();
   await expect(cards).toHaveCount(3);
   await expect(cards.first()).toContainText("Free up a port");
-  await expect(card("Debounce")).toContainText("Gone in 30 days");
+  // No "Gone in 30 days": a demo is deleted after 24 hours, as its banner
+  // says.
+  await expect(card("Debounce")).not.toContainText("Gone");
   // A deleted snippet can't be edited or archived, here or in its preview.
   await expect(
     card("Debounce").getByRole("button", { name: "Edit", exact: true }),

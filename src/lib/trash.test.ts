@@ -36,11 +36,16 @@ describe("goneIn", () => {
     [30, "Gone within a day"],
   ])("says how long is left %i days after the delete", (daysAgo, text) => {
     const deletedAt = new Date(now.getTime() - daysAgo * DAY).toISOString();
-    expect(goneIn(deletedAt, now.getTime())).toBe(text);
+    expect(goneIn(deletedAt, now.getTime(), false)).toBe(text);
   });
 
   it("rounds a part day up", () => {
     const deletedAt = new Date(now.getTime() - 1.5 * DAY);
-    expect(goneIn(deletedAt, now.getTime())).toBe("Gone in 29 days");
+    expect(goneIn(deletedAt, now.getTime(), false)).toBe("Gone in 29 days");
+  });
+
+  // The whole demo goes after 24 hours, so 30 days would be a lie.
+  it("says nothing to a demo guest", () => {
+    expect(goneIn(now, now.getTime(), true)).toBeNull();
   });
 });

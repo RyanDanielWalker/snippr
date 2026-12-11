@@ -32,8 +32,16 @@ export function trashLimit(isGuest: boolean): number {
  * What a card in Recently deleted says about the time it has left. Whole
  * days, rounded up, so a snippet deleted a moment ago says 30 and the last
  * day says "within a day" instead of 0.
+ *
+ * Null for a demo guest: the whole demo goes after 24 hours, and the banner
+ * above the cards says so (docs/adr/0012).
  */
-export function goneIn(deletedAt: string | Date, now: number): string {
+export function goneIn(
+  deletedAt: string | Date,
+  now: number,
+  isGuest: boolean,
+): string | null {
+  if (isGuest) return null;
   const left = new Date(deletedAt).getTime() + TRASH_DAYS * DAY_MS - now;
   const days = Math.ceil(left / DAY_MS);
   if (days <= 1) return "Gone within a day";
