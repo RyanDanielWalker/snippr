@@ -130,5 +130,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0096](./0096-disconnect-on-a-second-use-only-when-the-rest-checks-out.md) | Disconnect on a second use only when the rest of the request checks out | Accepted |
 | [0097](./0097-close-1-9-and-scope-1-9-1-to-an-audit-of-the-oauth-server.md) | Close 1.9 and scope 1.9.1 to an audit of the OAuth server | Accepted |
 | [0098](./0098-close-1-9-1-and-scope-1-9-2-to-the-oauth-audits-other-findings.md) | Close 1.9.1 and scope 1.9.2 to the OAuth audit's other findings | Accepted |
+| [0099](./0099-close-1-9-2-and-scope-1-10-to-a-read-only-connection.md) | Close 1.9.2 and scope 1.10 to a read-only connection | Proposed |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
