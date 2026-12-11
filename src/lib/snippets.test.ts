@@ -5,7 +5,6 @@ import {
   deleteSnippet,
   emptyTrash,
   getSnippet,
-  listSnippets,
   updateSnippet,
   type CreateStore,
   type SnippetStore,
@@ -65,7 +64,6 @@ function fakeStore(extraSnippets: Snippet[] = []) {
   const kept = (userId: string) =>
     [...snippets.values()].filter((s) => s.userId === userId && !s.deletedAt);
   const store = {
-    list: vi.fn(async (userId: string) => kept(userId)),
     count: vi.fn(async (userId: string) => kept(userId).length),
     listActive: vi.fn(async (userId: string) =>
       kept(userId).filter((s) => !s.archivedAt),
@@ -168,7 +166,6 @@ function untouched(store: ReturnType<typeof fakeStore>["store"]) {
 describe("without a session", () => {
   it("every method is a 401 that never reaches the database", async () => {
     const { store } = fakeStore();
-    await expectError(await listSnippets(store, null), 401);
     await expectError(
       await createSnippet(store, null, request(newSnippet)),
       401,
@@ -212,18 +209,6 @@ describe("invalid bodies", () => {
     );
     await expectError(await deleteSnippet(store, me, request({})), 400);
     untouched(store);
-  });
-});
-
-describe("listSnippets", () => {
-  it("returns only the user's own snippets", async () => {
-    const { store } = fakeStore();
-    const res = await listSnippets(store, me);
-    expect(res.status).toBe(200);
-    expect((await res.json()).map((s: Snippet) => s.id)).toEqual([
-      "snippet-mine",
-    ]);
-    expect(store.list).toHaveBeenCalledWith("user-me");
   });
 });
 
@@ -810,10 +795,8 @@ describe("a snippet in Recently deleted", () => {
     expect(snippets.get("gone")?.title).toBe("Snippet gone");
   });
 
-  it("isn't listed, fetched, or counted", async () => {
+  it("isn't fetched or counted", async () => {
     const { store } = fakeStore([deleted("gone", daysAgo(3))]);
-    const listed = await (await listSnippets(store, me)).json();
-    expect(listed.map((s: Snippet) => s.id)).toEqual(["snippet-mine"]);
     await expectError(await getSnippet(store, me, "gone"), 403);
     expect(await store.count("user-me")).toBe(1);
   });

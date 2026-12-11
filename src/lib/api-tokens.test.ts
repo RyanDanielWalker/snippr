@@ -7,7 +7,6 @@ import {
   deleteToken,
   generateToken,
   hashToken,
-  listTokens,
   signInWithToken,
   type SignInDeps,
   type TokenStore,
@@ -303,25 +302,6 @@ describe("signInWithToken, with an OAuth access token", () => {
 
     // And by its row, should one ever carry the wrong prefix.
     expect((await signInOAuth({ kind: "REFRESH" })).result).toBeNull();
-  });
-});
-
-describe("listTokens", () => {
-  it("is 401 without a user", async () => {
-    expect((await listTokens(fakeStore(), null)).status).toBe(401);
-  });
-
-  it("lists only the user's tokens, without hashes", async () => {
-    const res = await listTokens(fakeStore(), me);
-    const body = await res.json();
-    expect(body).toEqual([
-      {
-        id: "token-mine",
-        name: "Laptop",
-        createdAt: at.toISOString(),
-        lastUsedAt: null,
-      },
-    ]);
   });
 });
 

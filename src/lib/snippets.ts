@@ -58,8 +58,6 @@ export type CreateStore = Pick<
 // and write here skips those rows, except the five that are about them
 // (docs/adr/0067, docs/adr/0070).
 export type SnippetStore = {
-  /** The user's snippets, newest first, archived ones included, deleted ones not. */
-  list(userId: string): Promise<Snippet[]>;
   /**
    * The user's snippets in the library and the archive: what the cap counts.
    * Deleted ones don't count, so deleting makes room.
@@ -127,14 +125,6 @@ function snippetNotFound() {
 async function ownsSnippet(store: SnippetStore, id: string, userId: string) {
   const snippet = await store.findOwner(id);
   return snippet?.userId === userId;
-}
-
-export async function listSnippets(
-  store: SnippetStore,
-  user: ApiUser,
-): Promise<Response> {
-  if (!user) return unauthorized();
-  return Response.json(await store.list(user.id));
 }
 
 /**

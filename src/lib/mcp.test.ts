@@ -113,7 +113,6 @@ function fakeDeps(extra: Snippet[] = []) {
     [...snippets.values()].filter((s) => s.userId === userId);
 
   const store: SnippetStore = {
-    list: vi.fn(async (userId) => own(userId)),
     count: vi.fn(async (userId) => own(userId).length),
     listActive: vi.fn(async (userId) =>
       own(userId).filter((s) => !s.archivedAt),

@@ -48,7 +48,7 @@ export type TokenOwner = {
 export type TokenCreateStore = Pick<TokenStore, "count" | "create">;
 
 export type TokenStore = {
-  /** The user's tokens, oldest first. Never the hash. */
+  /** The user's tokens, oldest first. Never the hash. What the Connect page reads. */
   list(userId: string): Promise<TokenSummary[]>;
   count(userId: string): Promise<number>;
   create(data: {
@@ -176,14 +176,6 @@ async function signInOAuth(
 
 function tokenNotFound() {
   return apiError(403, "Token not found.");
-}
-
-export async function listTokens(
-  store: TokenStore,
-  user: ApiUser,
-): Promise<Response> {
-  if (!user) return unauthorized();
-  return Response.json(await store.list(user.id));
 }
 
 /** Makes a token and answers with it. The only time it's ever sent. */

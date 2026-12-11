@@ -55,7 +55,7 @@ describe("snippetStore", () => {
     await makeSnippet(ana.id, "Newer", { createdAt: day(2) });
     await makeSnippet(ben.id, "Ben's", { createdAt: day(3) });
 
-    const titles = (await snippetStore.list(ana.id)).map((s) => s.title);
+    const titles = (await snippetStore.listActive(ana.id)).map((s) => s.title);
     expect(titles).toEqual(["Newer", "Older"]);
   });
 
@@ -68,7 +68,7 @@ describe("snippetStore", () => {
     expect(await snippetStore.count(ben.id)).toBe(2);
   });
 
-  it("leaves archived snippets out of listActive and countActive, and keeps them in list and count", async () => {
+  it("leaves archived snippets out of listActive and countActive, and keeps them in count", async () => {
     await makeSnippet(ana.id, "Kept", { createdAt: day(1) });
     await makeSnippet(ana.id, "Archived", {
       createdAt: day(2),
@@ -82,10 +82,6 @@ describe("snippetStore", () => {
     expect(await snippetStore.countActive(ben.id)).toBe(1);
     // The cap counts everything (docs/adr/0056).
     expect(await snippetStore.count(ana.id)).toBe(2);
-    expect((await snippetStore.list(ana.id)).map((s) => s.title)).toEqual([
-      "Archived",
-      "Kept",
-    ]);
   });
 
   it("archives and unarchives through update, only for the owner", async () => {
@@ -195,9 +191,6 @@ describe("snippetStore and Recently deleted", () => {
       where: { id: snippet.id },
     });
     expect(after?.deletedAt).toEqual(day(5));
-    expect((await snippetStore.list(ana.id)).map((s) => s.title)).toEqual([
-      "Kept",
-    ]);
     expect((await snippetStore.listActive(ana.id)).map((s) => s.title)).toEqual(
       ["Kept"],
     );

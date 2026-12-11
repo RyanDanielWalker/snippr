@@ -20,7 +20,7 @@ export type FolderWithCount = Folder & { _count: { snippets: number } };
 export type FolderCreateStore = Pick<FolderStore, "count" | "create">;
 
 export type FolderStore = {
-  /** The user's folders, oldest first, each with its snippet count. */
+  /** The user's folders, oldest first, each with its snippet count. What the dashboard page reads. */
   list(userId: string): Promise<FolderWithCount[]>;
   count(userId: string): Promise<number>;
   /** Who owns a folder, or null if there's no such folder. */
@@ -50,14 +50,6 @@ function folderNotFound() {
 async function ownsFolder(store: FolderStore, id: string, userId: string) {
   const folder = await store.findOwner(id);
   return folder?.userId === userId;
-}
-
-export async function listFolders(
-  store: FolderStore,
-  user: ApiUser,
-): Promise<Response> {
-  if (!user) return unauthorized();
-  return Response.json(await store.list(user.id));
 }
 
 export async function createFolder(

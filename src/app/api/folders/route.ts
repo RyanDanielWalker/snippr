@@ -1,18 +1,10 @@
 import { currentUser } from "@/lib/auth";
 import { withErrors } from "@/lib/api-errors";
 import { folderStore } from "@/lib/library-store";
-import {
-  createFolder,
-  deleteFolder,
-  listFolders,
-  renameFolder,
-} from "@/lib/folders";
+import { createFolder, deleteFolder, renameFolder } from "@/lib/folders";
 
 // The rules live in src/lib/folders.ts, where they're tested (docs/adr/0018).
-
-export const GET = withErrors(async () =>
-  listFolders(folderStore, await currentUser()),
-);
+// No GET: the dashboard page reads the folders as it renders.
 
 export const POST = withErrors(async (req: Request) =>
   createFolder(folderStore, await currentUser(), req),

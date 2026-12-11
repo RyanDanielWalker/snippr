@@ -3,7 +3,6 @@ import type { Folder } from "@prisma/client";
 import {
   createFolder,
   deleteFolder,
-  listFolders,
   renameFolder,
   type FolderStore,
 } from "./folders";
@@ -103,7 +102,6 @@ function untouched(store: ReturnType<typeof fakeStore>["store"]) {
 describe("without a session", () => {
   it("every method is a 401 that never reaches the database", async () => {
     const { store } = fakeStore();
-    await expectError(await listFolders(store, null), 401);
     await expectError(
       await createFolder(store, null, request({ name: "Work" })),
       401,
@@ -142,18 +140,6 @@ describe("invalid bodies", () => {
     );
     await expectError(await deleteFolder(store, me, request({ id: "" })), 400);
     untouched(store);
-  });
-});
-
-describe("listFolders", () => {
-  it("returns only the user's own folders", async () => {
-    const { store } = fakeStore();
-    const res = await listFolders(store, me);
-    expect(res.status).toBe(200);
-    expect((await res.json()).map((f: Folder) => f.id)).toEqual([
-      "folder-mine",
-    ]);
-    expect(store.list).toHaveBeenCalledWith("user-me");
   });
 });
 

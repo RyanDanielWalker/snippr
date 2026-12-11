@@ -61,12 +61,6 @@ function createStore(db: Prisma.TransactionClient): CreateStore {
 export const snippetStore: SnippetStore = {
   ...createStore(prisma),
 
-  list: (userId) =>
-    prisma.snippet.findMany({
-      where: { userId, ...NOT_DELETED },
-      orderBy: { createdAt: "desc" },
-    }),
-
   // Archived and deleted snippets stay out of AI search, here in the query
   // rather than in a filter after it, so they're never read (docs/adr/0056).
   listActive: (userId) =>
