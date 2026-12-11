@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { codeToHtml } from "shiki";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { ACTIVE, snippetStore } from "@/lib/library-store";
+import { folderStore, snippetStore } from "@/lib/library-store";
 import { trashCutoff } from "@/lib/trash";
 import { withCardHtml } from "@/lib/highlight";
 import { SIDEBAR_COOKIE, parseSidebarCollapsed } from "@/lib/sidebar";
@@ -36,13 +36,7 @@ export default async function DashboardPage() {
       },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.folder.findMany({
-      where: { userId: session.user.id },
-      orderBy: { createdAt: "asc" },
-      include: {
-        _count: { select: { snippets: ACTIVE } },
-      },
-    }),
+    folderStore.list(session.user.id),
   ]);
   // Highlighted here so the cards arrive in color and the browser never
   // loads Shiki for them (docs/adr/0022).

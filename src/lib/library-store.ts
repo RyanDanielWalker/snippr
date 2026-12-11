@@ -31,9 +31,8 @@ async function nullIfMissing<T>(write: Promise<T>): Promise<T | null> {
 /**
  * A folder's count leaves out archived and deleted snippets, so the number
  * next to it matches the cards it shows (docs/adr/0056, docs/adr/0067).
- * Shared with the dashboard page.
  */
-export const ACTIVE = { where: { archivedAt: null, deletedAt: null } } as const;
+const ACTIVE = { where: { archivedAt: null, deletedAt: null } } as const;
 
 // Every query below adds this unless it's about Recently deleted itself.
 const NOT_DELETED = { deletedAt: null };
