@@ -230,3 +230,44 @@ describe("a deleted snippet", () => {
     );
   });
 });
+
+describe("a library with every snippet deleted", () => {
+  const render = (isGuest: boolean) =>
+    renderToString(
+      createElement(
+        ToastProvider,
+        null,
+        createElement(DashboardClient, {
+          now: Date.UTC(2026, 10, 18),
+          snippets: [
+            {
+              id: "s1",
+              title: "Deleted prompt",
+              code: "Continue the ticket.",
+              language: "prompt",
+              tags: [],
+              folderId: null,
+              deletedAt: "2026-11-17T00:00:00.000Z",
+              createdAt: "2026-10-18T00:00:00.000Z",
+            },
+          ],
+          folders: [],
+          user: { email: "me@example.com", image: "", isGuest },
+        }),
+      ),
+    );
+
+  it("points at Recently deleted instead of calling itself empty", () => {
+    const html = render(false);
+    expect(html).toContain("Everything&#x27;s deleted.");
+    expect(html).toContain("kept for 30 days");
+    expect(html).not.toContain("Your library is empty.");
+  });
+
+  it("doesn't promise 30 days under a banner that says 24 hours", () => {
+    const html = render(true);
+    expect(html).toContain("deleted 24 hours after you started");
+    expect(html).toContain("Everything&#x27;s deleted.");
+    expect(html).not.toContain("30 days");
+  });
+});

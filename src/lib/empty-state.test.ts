@@ -85,7 +85,66 @@ describe("emptyState", () => {
     const state = emptyState(input({ librarySize: 0, archivedCount: 3 }));
     expect(state.title).toBe("Everything's archived.");
     expect(state.hint).toMatch(/Archive in the sidebar/);
+    // Nothing is in Recently deleted, so that row isn't there to point at.
+    expect(state.hint).not.toMatch(/Recently deleted/);
     expect(state.offerNewSnippet).toBe(true);
+  });
+
+  it("says everything is deleted, and where it is for 30 days", () => {
+    const state = emptyState(input({ librarySize: 0, deletedCount: 3 }));
+    expect(state.title).toBe("Everything's deleted.");
+    expect(state.hint).toBe(
+      "Open Recently deleted in the sidebar to bring a snippet back. Deleted snippets are kept for 30 days.",
+    );
+    expect(state.offerNewSnippet).toBe(true);
+  });
+
+  it("names both places when some are archived and the rest deleted", () => {
+    const state = emptyState(
+      input({ librarySize: 0, archivedCount: 1, deletedCount: 2 }),
+    );
+    expect(state.title).toBe("Everything's archived or deleted.");
+    expect(state.hint).toBe(
+      "Open Archive or Recently deleted in the sidebar to bring a snippet back. Deleted snippets are kept for 30 days.",
+    );
+    expect(state.offerNewSnippet).toBe(true);
+  });
+
+  // A demo is deleted after 24 hours, and the banner says so.
+  it("doesn't promise a demo guest 30 days", () => {
+    for (const archivedCount of [0, 1]) {
+      const state = emptyState(
+        input({
+          librarySize: 0,
+          archivedCount,
+          deletedCount: 2,
+          isGuest: true,
+        }),
+      );
+      expect(state.hint).toMatch(
+        /Recently deleted in the sidebar to bring a snippet back\.$/,
+      );
+    }
+  });
+
+  // Archived snippets count toward the cap, so an archive can fill it.
+  it("doesn't offer a new snippet when the archive fills the library", () => {
+    for (const deletedCount of [0, 2]) {
+      const state = emptyState(
+        input({
+          librarySize: 0,
+          archivedCount: 50,
+          deletedCount,
+          canCreate: false,
+        }),
+      );
+      expect(state.offerNewSnippet).toBe(false);
+    }
+  });
+
+  it("leaves deleted snippets out of it while the library has any", () => {
+    const state = emptyState(input({ view: "folder", deletedCount: 3 }));
+    expect(state.title).toBe("This folder is empty.");
   });
 
   it("says where search looks while the archive is open", () => {
@@ -121,11 +180,16 @@ describe("emptyState", () => {
     );
   });
 
-  // Deleting your last snippet opens no special state: it's in Recently
-  // deleted, and the library really is empty.
-  it("doesn't call the library empty from Recently deleted", () => {
+  it("doesn't say everything is deleted from Recently deleted itself", () => {
     expect(
-      emptyState(input({ librarySize: 0, view: "trash", search: "x" })).title,
+      emptyState(
+        input({
+          librarySize: 0,
+          deletedCount: 2,
+          view: "trash",
+          search: "x",
+        }),
+      ).title,
     ).toBe("No snippets match your search.");
   });
 });

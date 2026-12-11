@@ -572,6 +572,17 @@ What happens to a deleted snippet:
 
 **Emptying the trash** has no scheduled job. The dashboard page calls `snippetStore.purgeExpiredTrash(userId, cutoff)` before reading anything. The cutoff is 30 days before now (`trashCutoff`). It's the only delete in Snippr that nobody clicks, so it's scoped twice: `userId` in the `WHERE`, and a `deletedAt` that has to be set and older than the cutoff. `library-store.db.test.ts` gives two users an expired, a borderline, a recent, an archived, and an active snippet each, purges one user, and checks that exactly one row went. Someone who never comes back keeps their expired rows. Nobody can see them, and deleting the account removes them.
 
+**A dashboard with nothing in it says where the snippets went.** `emptyState` (`src/lib/empty-state.ts`) picks the words when there are no cards to show. With nothing in the library, it looks at the archive and Recently deleted before calling it empty:
+
+| In the archive | In Recently deleted | The dashboard says |
+| --- | --- | --- |
+| Nothing | Nothing | "Your library is empty." |
+| Something | Nothing | "Everything's archived." |
+| Nothing | Something | "Everything's deleted." |
+| Something | Something | "Everything's archived or deleted." |
+
+The line below it names the sidebar row to open, and only a row that's there, since Archive and Recently deleted hide at zero. The two that mention deleted snippets also say they're kept for 30 days, from `TRASH_DAYS`, because those are the ones with a deadline. A demo guest doesn't get that sentence: the whole demo is deleted after 24 hours, and the banner on the same page says so. All four offer a New snippet button while there's room. Until 1.9.2 only the archive was checked. So deleting your last snippet said "Your library is empty. Start with the code you keep rewriting.", as if you'd never saved anything.
+
 The countdown on each card ("Gone in 12 days", `goneIn`) is worked out from a time the page passes to `DashboardClient` as `now`. If each render read its own clock, the server's HTML and the browser's first render could disagree around a day boundary, and React would complain that the markup didn't match (see "hydrates" above).
 
 ## Authentication

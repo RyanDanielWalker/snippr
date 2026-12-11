@@ -456,6 +456,8 @@ export default function DashboardClient({
       ? emptyState({
           librarySize: active.length,
           archivedCount: archived.length,
+          deletedCount: deleted.length,
+          isGuest: user.isGuest,
           view:
             selectedFolderId === null
               ? "all"

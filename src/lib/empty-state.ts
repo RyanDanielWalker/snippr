@@ -1,9 +1,12 @@
+import { TRASH_DAYS } from "@/lib/trash";
+
 /**
  * What the dashboard says when there are no cards to show.
  *
- * "Nothing here" means different things: a new library, an empty folder, a
- * search that missed, or Claude not answering. Each gets its own words, and
- * the ones you can do something about say what.
+ * "Nothing here" means different things: a new library, one whose snippets
+ * are all archived or deleted, an empty folder, a search that missed, or
+ * Claude not answering. Each gets its own words, and the ones you can do
+ * something about say what.
  */
 
 export type EmptyStateInput = {
@@ -11,6 +14,10 @@ export type EmptyStateInput = {
   librarySize: number;
   /** How many snippets are archived (docs/adr/0056). */
   archivedCount?: number;
+  /** How many snippets are in Recently deleted (docs/adr/0067). */
+  deletedCount?: number;
+  /** A demo guest, whose whole account goes after 24 hours (docs/adr/0012). */
+  isGuest?: boolean;
   /** Which part of the library is open. */
   view: "all" | "unorganized" | "folder" | "archive" | "trash";
   search: string;
@@ -33,6 +40,8 @@ export type EmptyState = {
 export function emptyState({
   librarySize,
   archivedCount = 0,
+  deletedCount = 0,
+  isGuest = false,
   view,
   search,
   aiMode,
@@ -58,16 +67,36 @@ export function emptyState({
   // empty library says nothing about them.
   const outside = view === "archive" || view === "trash";
 
-  // Everything archived is not the same as never having started.
-  if (librarySize === 0 && archivedCount > 0 && !outside) {
-    return empty(
-      "Everything's archived.",
-      "Open Archive in the sidebar to bring a snippet back.",
-      canCreate,
-    );
-  }
-
   if (librarySize === 0 && !outside) {
+    // Everything archived or deleted is not the same as never having started.
+    // Each line names only the sidebar rows that are there: Archive and
+    // Recently deleted both hide at zero. Deleted snippets are the ones with
+    // a deadline, so those lines say how long. Not for a guest: their demo is
+    // gone long before 30 days, and the banner above already says when.
+    const kept = isGuest
+      ? ""
+      : ` Deleted snippets are kept for ${TRASH_DAYS} days.`;
+    if (archivedCount > 0 && deletedCount > 0) {
+      return empty(
+        "Everything's archived or deleted.",
+        `Open Archive or Recently deleted in the sidebar to bring a snippet back.${kept}`,
+        canCreate,
+      );
+    }
+    if (archivedCount > 0) {
+      return empty(
+        "Everything's archived.",
+        "Open Archive in the sidebar to bring a snippet back.",
+        canCreate,
+      );
+    }
+    if (deletedCount > 0) {
+      return empty(
+        "Everything's deleted.",
+        `Open Recently deleted in the sidebar to bring a snippet back.${kept}`,
+        canCreate,
+      );
+    }
     return empty(
       "Your library is empty.",
       "Start with the code you keep rewriting.",
