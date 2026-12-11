@@ -176,9 +176,10 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
     sidebar.getByRole("button", { name: "Delete", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(
-    sidebar.getByRole("button", { name: "Confirm delete" }),
-  ).toBeFocused();
+  const confirmDelete = sidebar.getByRole("button", { name: "Confirm delete" });
+  await expect(confirmDelete).toBeFocused();
+  // An empty folder has no note, so nothing describes its button.
+  await expect(confirmDelete).not.toHaveAttribute("aria-describedby");
   await page.keyboard.press("Enter");
   await expect(scratch).toBeHidden();
   await expect(folderRows.nth(takesItsPlace)).toBeFocused();
@@ -660,22 +661,26 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   await expect(
     sidebar.getByText("Its archived snippet stays archived, without a folder."),
   ).toBeVisible();
+  // The note is the button's description too, so a screen reader reads it
+  // along with "Confirm delete".
+  await expect(confirmDelete).toHaveAccessibleDescription(
+    /Its archived snippet stays archived, without a folder\.$/,
+  );
   await page.mouse.click(5, 5);
-  await expect(
-    sidebar.getByRole("button", { name: "Confirm delete" }),
-  ).toBeHidden();
-  // Opening it again starts over at a plain Delete.
+  await expect(confirmDelete).toBeHidden();
+  // Opening it again starts over at a plain Delete, with no description.
   const frontendMenu = sidebar.getByRole("button", {
     name: "Rename or delete Frontend",
   });
   await frontendMenu.click();
-  await expect(
-    sidebar.getByRole("button", { name: "Delete", exact: true }),
-  ).toBeVisible();
+  const plainDelete = sidebar.getByRole("button", {
+    name: "Delete",
+    exact: true,
+  });
+  await expect(plainDelete).toBeVisible();
+  await expect(plainDelete).not.toHaveAttribute("aria-describedby");
   await frontendMenu.click();
-  await expect(
-    sidebar.getByRole("button", { name: "Delete", exact: true }),
-  ).toBeHidden();
+  await expect(plainDelete).toBeHidden();
   await archiveRow.click();
   await card("Debounce")
     .getByRole("button", { name: "Unarchive", exact: true })

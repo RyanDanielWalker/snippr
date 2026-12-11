@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { unavailableButton } from "@/lib/unavailable-button";
 import { useConfirmPress } from "./useConfirmPress";
 import { useDisclosureMenu } from "./useDisclosureMenu";
@@ -15,8 +16,9 @@ import { useDisclosureMenu } from "./useDisclosureMenu";
  *
  * Delete takes two presses. The first arms it: the button says "Confirm
  * delete", and a note above it says what happens to the folder's snippets.
- * The second deletes. Every press of ⋯ disarms it, so a menu closed after
- * the first press opens with a plain Delete again.
+ * The note is also the button's description, so a screen reader can read it
+ * with the button. The second deletes. Every press of ⋯ disarms it, so a menu
+ * closed after the first press opens with a plain Delete again.
  *
  * The wrapper has no position of its own, so the button and the list are
  * placed against the folder's row in FolderSidebar.
@@ -50,6 +52,8 @@ export default function FolderMenu({
   // No timer: the armed Delete shows a note to read first, and each press
   // of ⋯ disarms it (docs/adr/0089).
   const confirm = useConfirmPress(null);
+  const noteId = useId();
+  const note = confirm.armed ? deleteNote : null;
 
   function pressDelete() {
     if (!confirm.press()) return;
@@ -97,14 +101,20 @@ export default function FolderMenu({
           >
             Rename
           </button>
-          {confirm.armed && deleteNote && (
-            <p className="px-4 pt-2 text-xs text-fg-subtle max-w-48">
-              {deleteNote}
+          {note && (
+            <p
+              id={noteId}
+              className="px-4 pt-2 text-xs text-fg-subtle max-w-48"
+            >
+              {note}
             </p>
           )}
           <button
             type="button"
             onClick={pressDelete}
+            // Only while the note is on the page: an id that matches nothing
+            // is a broken reference.
+            aria-describedby={note ? noteId : undefined}
             className="block w-full text-left px-4 py-2 text-sm text-danger-text hover:bg-surface-hover"
           >
             {confirm.armed ? "Confirm delete" : "Delete"}
