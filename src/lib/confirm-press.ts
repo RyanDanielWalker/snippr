@@ -1,6 +1,7 @@
 /**
  * Press twice to confirm, for actions that can't be undone: Delete forever,
- * Empty, revoking a token, and deleting a folder (docs/adr/0089).
+ * Empty, revoking a token, disconnecting an app, and deleting a folder
+ * (docs/adr/0089).
  *
  * The first press *arms* the button: it turns into "Confirm delete" or the
  * like, and nothing happens yet. The second press confirms. For example,
@@ -21,7 +22,7 @@
  * with fake timers.
  */
 
-/** How long Delete forever, Empty, and Revoke stay armed. */
+/** How long Delete forever, Empty, Revoke, and Disconnect stay armed. */
 export const CONFIRM_MS = 3000;
 
 export type ConfirmPress = {

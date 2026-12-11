@@ -1,6 +1,6 @@
 # Roadmap
 
-*Last updated: 2026-12-10*
+*Last updated: 2026-12-11*
 
 This roadmap came out of an October 2026 audit of the code and the live site. The goal is a project that holds up when someone actually clicks the link, reads the code, and asks how it works.
 
@@ -16,7 +16,7 @@ Phases run in order. Items inside a phase can ship in any order. Each item lands
 
 Smallest first. None needs a migration, so every commit can go straight to `main`.
 
-- [ ] Name Disconnect in `confirm-press.ts`'s comments ([audit](./audits/2026-12-10.md), finding 4). They list the buttons that press twice to confirm as Delete forever, Empty, Revoke, and a folder's Delete (`src/lib/confirm-press.ts:3`, `:24`). 1.9 added Disconnect (`src/components/ConnectClient.tsx`) as a fifth. Comment only
+- [x] Name Disconnect in `confirm-press.ts`'s comments ([audit](./audits/2026-12-10.md), finding 4). They list the buttons that press twice to confirm as Delete forever, Empty, Revoke, and a folder's Delete (`src/lib/confirm-press.ts:3`, `:24`). 1.9 added Disconnect (`src/components/ConnectClient.tsx`) as a fifth. Comment only
 - [ ] Tie a folder's armed Delete note to its button ([audit](./audits/2026-12-10.md), finding 2). When Delete is armed, the menu shows how many of the folder's snippets move to Unorganized (`src/components/FolderMenu.tsx:100-104`), but a screen reader hears only "Confirm delete". Give the note an `id` (`useId`) and point the button's `aria-describedby` at it while it shows. Test that the armed button's description holds the note, and that the unarmed one has none. Found by the 2026-11-18, 2026-12-01, and 2026-12-10 audits
 - [ ] Point at Recently deleted when everything has been deleted ([audit](./audits/2026-12-10.md), finding 5; 0098, decision 4). With every snippet deleted, the dashboard says "Your library is empty" and suggests starting over (`src/lib/empty-state.ts:71-76`), while Recently deleted holds them all. Add a case like "Everything's archived" that points at Recently deleted and its 30 days, and decide how a mix of archived and deleted reads. A test for each case in `empty-state.test.ts`. The wording is product copy, so the commit shows it for Ryan to read
 - [ ] Drop the three GET routes nothing calls ([audit](./audits/2026-12-10.md), finding 3; 0098, decision 3). Remove `GET` from `src/app/api/snippets/route.ts`, `src/app/api/folders/route.ts`, and `src/app/api/tokens/route.ts`. Remove `listSnippets` from `src/lib/snippets.ts`, `listFolders` from `src/lib/folders.ts`, and `listTokens` from `src/lib/api-tokens.ts`, with their tests, then any store method nothing else uses. `ai-search.ts` has its own `listSnippets` dependency, filled with `snippetStore.listActive`; that one stays. Fix `ARCHITECTURE.md` where it names them: `GET /api/snippets` in "Recently deleted", and the code map's "Folder CRUD", "Make, list, and revoke", and "Snippet CRUD"
