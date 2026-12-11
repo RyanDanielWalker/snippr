@@ -1,10 +1,10 @@
 # 0099. Close 1.9.2 and scope 1.10 to a read-only connection
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Related:** `docs/ROADMAP.md`, `src/lib/oauth-server.ts`, `src/lib/oauth-authorize.ts`, `src/lib/mcp.ts`, `src/app/oauth/authorize/page.tsx`, [0024](./0024-remote-mcp-server-with-personal-access-tokens.md), [0093](./0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md), [0094](./0094-one-oauth-connection-per-allow.md), [0098](./0098-close-1-9-1-and-scope-1-9-2-to-the-oauth-audits-other-findings.md)
 
-**Who decided what.** Ryan picked the milestone on 2026-12-11, from three directions Claude offered with this one recommended: "let's do option 1, the read-only connection. Just scope it for our next session, don't begin the work." The five decisions below are open. Each has a recommendation from Claude, and this record stays Proposed until Ryan answers them.
+**Who decided what.** Ryan picked the milestone on 2026-12-11, from three directions Claude offered with this one recommended: "let's do option 1, the read-only connection. Just scope it for our next session, don't begin the work." Claude laid out the five decisions below, each with its options and a recommendation, and this record was Proposed until he answered. He took all five as recommended the same day: "all as recommended".
 
 ## In plain English
 
@@ -33,7 +33,7 @@ Read in the code on 2026-12-11:
 - **Nothing reads it to decide anything.** `signInOAuth` in `src/lib/api-tokens.ts` looks it up and drops it, so `/api/mcp` can't tell one connection from another.
 - **The MCP server is built fresh for each request** (`mcpServer` in `src/lib/mcp.ts`), so it can offer different tools to different connections.
 
-So there's **no migration**, unless an answer below changes that.
+So there's **no migration**.
 
 ### What the rules say
 
@@ -49,12 +49,14 @@ Read on 2026-12-11:
 
 ## Decisions inside the milestone
 
+Claude recommended one option in each. Ryan took all five as recommended on 2026-12-11.
+
 ### 1. What the scopes are called
 
 1. **Keep `snippets` for everything, and add `snippets:read` for search and read.** Every connection made since 1.9 holds `snippets`, so it keeps working and keeps meaning the same thing. An app that learned the name `snippets` earlier still asks for something valid. **Cost:** the names aren't a matching pair. A reader has to learn that `snippets` includes `snippets:read`.
 2. **`snippets:read` and `snippets:write`,** as 0093 and the Parked item described. The names explain themselves. **Cost:** existing connections hold `snippets`, so either a migration rewrites those rows, or the code understands three names for good. It also makes "save but not read" possible, which nobody needs and which would want its own tests.
 
-**Recommended: option 1.** It's the same feature with no migration and one fewer case.
+**Picked: option 1, as recommended.** It's the same feature with no migration and one fewer case.
 
 ### 2. How the choice looks on the consent page
 
@@ -62,9 +64,9 @@ Read on 2026-12-11:
 2. **The same checkbox, not ticked.** The safest default: you only give what you chose to give. **Cost:** someone who doesn't read the page gets a connection that can't save, and finds out later, in the app, when Claude says it has no way to. Fixing it means disconnecting and connecting again.
 3. **Two choices, and neither is picked.** Nobody gives access by accident. **Cost:** an extra press for everyone, and an error to show when Allow is pressed with nothing chosen.
 
-**Recommended: option 1.** The app asked to save, saving is half of what it's for, and the harm it can do is small. If it could edit or delete, the recommendation would be option 2.
+**Picked: option 1, as recommended.** The app asked to save, saving is half of what it's for, and the harm it can do is small. If it could edit or delete, the recommendation would be option 2.
 
-Whichever is picked, a form that arrives without the field means read-only. A browser sends nothing for an unticked checkbox, so that's also the safe reading of a broken or hand-made form.
+A form that arrives without the field means read-only. A browser sends nothing for an unticked checkbox, so that's also the safe reading of a broken or hand-made form.
 
 ### 3. What a read-only app sees
 
@@ -72,25 +74,25 @@ Whichever is picked, a form that arrives without the field means read-only. A br
 2. **The save tool is offered, and calling it gets the `403`.** This is the usual OAuth way, and lets Claude ask you for more. **Cost:** you said no to saving, and Claude would send you back to the consent page each time it wanted to.
 3. **The save tool is offered, and calling it returns a message** like "This connection can only read." **Cost:** the model wastes a call to find out, and a `200` for a refused request isn't what the spec asks for.
 
-**Recommended: option 1.** The text the server gives the model about itself (`INSTRUCTIONS`) also drops its line about saving for a read-only app.
+**Picked: option 1, as recommended.** The text the server gives the model about itself (`INSTRUCTIONS`) also drops its line about saving for a read-only app.
 
 ### 4. Personal tokens
 
 1. **Leave them as they are.** A personal token can still do everything. **Cost:** Cursor, and anything else that uses a pasted token, can't be read-only yet.
 2. **Add the same choice when you make a token.** **Cost:** a migration, since `ApiToken` has no scope column, and a second form to change. It makes the milestone about half as big again.
 
-**Recommended: option 1,** with the second as a new item in Parked. Most of what it would need is built here.
+**Picked: option 1, as recommended,** with the second as a new item in Parked. Most of what it would need is built here.
 
 ### 5. The version
 
 1. **1.10.** The middle number goes up when a feature is added and nothing breaks. It comes after 1.9: version numbers aren't decimals, so 1.10 is "one, ten".
 2. **2.0.** **Cost:** it says something broke or changed completely, and nothing did.
 
-**Recommended: 1.10,** as version `1.10.0` and tag `v1.10`.
+**Picked: 1.10, as recommended,** as version `1.10.0` and tag `v1.10`.
 
 ## How it fits together
 
-This assumes the recommendations. If an answer differs, the roadmap items change first.
+This is the design the roadmap's items build, from the decisions above.
 
 - **The names and the rule** live in `src/lib/oauth-server.ts`: the two scopes, and one small function that says whether a stored scope may save. Only `snippets` may. Text it doesn't recognize may not, so a mistake gives less access instead of more.
 - **`/api/mcp`** gets the answer from sign-in. `TokenSignIn` gains whether this request may save: always for a personal token, by scope for an app. `mcpServer` registers `save_snippet` only when it may. A request that calls it anyway gets a `403` with `error="insufficient_scope"`, `scope="snippets"`, and `resource_metadata`.
