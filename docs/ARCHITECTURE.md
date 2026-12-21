@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-11 (after ADR 0099). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-21 (after ADR 0099). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -546,7 +546,7 @@ Reading the client document draft before the release found nothing unguarded, bu
 
 **Not tested here, and why.** Three of Anthropic's requirements are about the deployment, not the code. Claude gives discovery and the token endpoint 10 seconds to answer, and a refresh 30. Snippr's token endpoint makes a few indexed queries, but only real traffic shows real times. Requests come from `160.79.104.0/21`, so nothing in front of Vercel may block that range. And snippr.dev needs an IPv4 address, since connectors don't use IPv6 alone. All three are covered by Ryan's check on the roadmap: connecting claude.ai and Claude Code to snippr.dev.
 
-**Not applicable.** Rules about scope hierarchies and `403 insufficient_scope` assume more than one scope, and Snippr has one. Rules for OpenID Connect discovery apply to servers that publish that instead of RFC 8414. Rules for Dynamic Client Registration apply to servers with a registration endpoint, and Snippr has none. The proxy rules about storing consent in cookies and `state` values apply to a server that sends you on to another company's sign-in. Rules that bind the client, like sending `resource` or checking `iss`, are the app's to follow. The draft's rules for logos (10.9) bind a server that shows an app's `logo_uri`, and Snippr shows none. Its rules for CIMD services (10.13) bind a server that hands out client ids for other apps, and Snippr doesn't.
+**Not applicable.** Rules about scope hierarchies and `403 insufficient_scope` were listed here when Snippr had one scope. It has two now, and `/api/mcp` sends that `403` ("What a connection may do"), so those rules apply. Moving them into the table above, each with its test, is the next item but one on the roadmap. Rules for OpenID Connect discovery apply to servers that publish that instead of RFC 8414. Rules for Dynamic Client Registration apply to servers with a registration endpoint, and Snippr has none. The proxy rules about storing consent in cookies and `state` values apply to a server that sends you on to another company's sign-in. Rules that bind the client, like sending `resource` or checking `iss`, are the app's to follow. The draft's rules for logos (10.9) bind a server that shows an app's `logo_uri`, and Snippr shows none. Its rules for CIMD services (10.13) bind a server that hands out client ids for other apps, and Snippr doesn't.
 
 **SHOULDs Snippr doesn't follow:**
 
@@ -756,14 +756,14 @@ Browsers mark these keys in two ways, and `isImeKey` checks both. Chrome and Fir
 
 1. The client sends `Authorization: Bearer snippr_...`, or an app connected through OAuth sends `Bearer snippr-access_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, or a guest's means `401` before any MCP code runs. Its `WWW-Authenticate` header points an app at OAuth, which is where discovery starts (below). The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step. For an app, those are its connection's.
 2. If the token has never been used, or its last use is more than an hour old, the request records the use (`shouldRecordUse` in `src/lib/token-last-used.ts`). The write happens after the response has gone out, so the client never waits on it. Details below.
-3. `handleMcpRequest` (`src/lib/mcp.ts`) builds a fresh server for that user and answers the JSON-RPC request as plain JSON. Nothing is kept between requests, so it works on Vercel's functions. `GET` and `DELETE` get Next's `405`.
+3. `handleMcpRequest` (`src/lib/mcp.ts`) builds a fresh server for that user, with the tools the token allows ("What a connection may do", below), and answers the JSON-RPC request as plain JSON. Nothing is kept between requests, so it works on Vercel's functions. `GET` and `DELETE` get Next's `405`.
 4. `search_snippets` and `save_snippet` each build a `Request` for the same function the Route Handler calls. `get_snippet` calls `getSnippet` directly; it has no Route Handler, since the interface already has every snippet. Each tool turns the `Response` back into a tool result. An error's `{ error }` message becomes the tool's error text, and a tool that throws gets the same message the API would send ("Something broke" or "Claude didn't answer"), never the exception's.
 
 Tokens are made and revoked on `/connect`, through `/api/tokens`, which only accepts a browser session. A token is `snippr_` and 32 random bytes, shown once; up to 10 per user; demo guests can't make any. The Connect page also shows what to paste into Claude Code and Cursor (`src/lib/mcp-config.ts`). Each token's line says when it was made and when it was last used, such as "Made Dec 1, 2026 · Last used Dec 5, 2026", or "Never used" for one no client has signed in with yet. A token nobody has used in months stands out, so it's easy to spot and revoke.
 
 ### Two kinds of token
 
-A client can sign in with a *personal token*, which you made and pasted, or an *access token*, which an app got after you pressed Allow ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). After sign-in they're the same: the same user, the same three tools, the same limits. The difference is in what's checked.
+A client can sign in with a *personal token*, which you made and pasted, or an *access token*, which an app got after you pressed Allow ([0093](./adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). After sign-in they're the same: the same user, the same tools, the same limits, except that an app connected without saving gets two tools instead of three ("What a connection may do", below). The difference is in what's checked.
 
 | | Personal token | OAuth access token |
 | --- | --- | --- |
@@ -780,6 +780,40 @@ A client can sign in with a *personal token*, which you made and pasted, or an *
 **There's no separate check that the app is still connected.** Disconnecting deletes the connection's tokens with it, so the lookup finds nothing, and the next request gets a `401`.
 
 `/api/mcp`'s own address comes from `NEXTAUTH_URL`, and it's read only for an access token or a refused request. If that variable were ever missing, personal tokens would go on working.
+
+### What a connection may do
+
+A *scope* is the name OAuth gives to what a token may do. For example, an app holding `files:read` might be allowed to read files and refused when it writes one. Snippr has two ([0099](./adr/0099-close-1-9-2-and-scope-1-10-to-a-read-only-connection.md), decision 1), defined in `src/lib/oauth-server.ts`:
+
+| Scope | Search and read | Save |
+| --- | --- | --- |
+| `snippets` | Yes | Yes |
+| `snippets:read` | Yes | No |
+
+The scope is stored on the connection, in `OAuthConnection.scope`, when you press Allow. Every connection made in 1.9 holds `snippets`, which is why the wider one kept that name instead of becoming `snippets:write`: nothing stored had to change. The cost is that the names aren't a matching pair, and a reader has to know `snippets` includes `snippets:read`.
+
+**Sign-in carries the answer.** `signInWithToken` returns `maySave` with the user. For an app it's `scopeMaySave(connection.scope)`, which is true only for exactly `snippets`. Anything else, including text the code doesn't recognize, is false, so a mistake gives an app less access instead of more. The scope is read from the connection, not the token, so a refreshed token can never hold more than the Allow that made it. A personal token has no scope and may always save (decision 4).
+
+**An app that can't save isn't offered the tool.** `mcpServer` registers `save_snippet` only when `maySave` is true. The text the server gives the model about itself, its *instructions*, drops the line about saving too. So the model never sees a tool it can't use, and doesn't try and fail.
+
+**A save anyway gets a `403`.** An app could still be working from a list of tools it got before it was connected again. So before the MCP library runs, `handleMcpRequest` looks at the body of any request that may not save. If it calls `save_snippet`, the answer is:
+
+```text
+HTTP/1.1 403 Forbidden
+WWW-Authenticate: Bearer error="insufficient_scope", scope="snippets", resource_metadata="https://snippr.dev/.well-known/oauth-protected-resource/api/mcp"
+
+{"error":"This app was connected without saving. To let it save, disconnect it on snippr.dev/connect and connect it again with saving on."}
+```
+
+The MCP spec says a server MUST answer too little access with a `403`, and SHOULD name `insufficient_scope` and the scope that was needed (`insufficientScopeChallenge` in `src/lib/oauth-metadata.ts`). Claude reads that error code: it's the only `403` that makes Claude send you back to the consent page to ask for more, which is called *step-up*. Any other `403` it treats as final.
+
+**Why the check runs before the library.** Without `save_snippet` registered, the library would answer a call to it with a JSON-RPC error inside a `200`, not a `403`. Once the library has started answering, the status is set. So the check has to read the body first.
+
+**Why it reads a copy.** A request's body is a stream, and a stream can be read only once. The library has an option for a body that's already been read, `parsedBody`, and that was the first plan. But then a body that's too big, or isn't JSON at all, would have to be answered here, with copies of the library's own errors. Instead the check reads a copy of the request (`req.clone()`), with the library's own reader (`readRequestBody`, which stops at the same 4 MB). Anything it can't read, it passes on, and the library gets the original, unread, and answers it as it always has. Only requests that may not save pay for the copy, so personal tokens and `snippets` connections take exactly the path they took before.
+
+**A batch with a save in it is refused whole.** JSON-RPC lets a client send several messages as one JSON array, called a *batch*, like a search and a save in one request. An HTTP request gets one status, so the whole batch gets the `403`, and the search in it doesn't run either. That's easier to reason about than a `403` for a request that half ran.
+
+**Nothing creates a `snippets:read` connection yet.** The consent page still stores `snippets` on every Allow. The checkbox that lets you choose comes next on the roadmap. It was built in this order so that no deploy offers read-only before `/api/mcp` can enforce it.
 
 ### Discovery
 
@@ -1016,14 +1050,14 @@ src/
 │   ├── latest-only.ts          Keeps only the latest request's answer, for AI search (tested)
 │   ├── library-types.ts        The Snippet and Folder types the components share
 │   ├── library-store.ts        Database side of snippets.ts and folders.ts (tested against Postgres)
-│   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions (tested)
+│   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions, and the 403 for a save without the scope (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
 │   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit; the host it names (tested)
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses, and the test build's one extra host (tested)
 │   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
-│   ├── oauth-metadata.ts       Discovery: the two metadata documents and the 401's WWW-Authenticate header (tested, also with the SDK's own client)
-│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, HTTPS outside localhost, its paths, its one scope, and its tokens' prefixes (tested)
+│   ├── oauth-metadata.ts       Discovery: the two metadata documents, the 401's WWW-Authenticate header, and the 403's (tested, also with the SDK's own client)
+│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, HTTPS outside localhost, its paths, its two scopes and which one may save, and its tokens' prefixes (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)
