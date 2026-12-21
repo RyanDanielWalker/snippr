@@ -89,6 +89,8 @@ describe("the token endpoint", () => {
     const signedIn = {
       user: { id: userId, isGuest: false },
       kind: "oauth",
+      // allow() connects with scope "snippets", which may save (ADR 0099).
+      maySave: true,
       used: { id, lastUsedAt: null },
     };
     // The first one keeps working until its hour is up (docs/adr/0096).
