@@ -461,16 +461,17 @@ An app may leave out `redirect_uri` and `resource`, and on a refresh `client_id`
 
 #### Connected apps and Disconnect
 
-The Connect page lists your connected apps under your tokens. Each row has the app's name, as its own document gave it when you pressed Allow, and a line of dates:
+The Connect page lists your connected apps under your tokens. Each row has the app's name, as its own document gave it when you pressed Allow, a line of dates, and a line saying what the app may do:
 
 ```text
 Claude Code
 Connected Dec 1, 2026 · Last used Dec 9, 2026      [Disconnect]
+Can search, read, and save
 ```
 
-"Never used" takes the place of the last use until the app makes its first MCP request. The list comes from `oauthStore.list`, so it shows only connections that hold a refresh token that still works. One that never finished connecting, or went 30 days unused, can't work again, so it isn't shown. Guests see neither list, since they can't make tokens or press Allow.
+"Never used" takes the place of the last use until the app makes its first MCP request. The last line is "Can search and read, not save" for an app connected without saving ("What a connection may do", below). The list comes from `oauthStore.list`, so it shows only connections that hold a refresh token that still works. One that never finished connecting, or went 30 days unused, can't work again, so it isn't shown. Guests see neither list, since they can't make tokens or press Allow.
 
-**The same app can appear twice.** Every press of Allow is its own connection ([0094](./adr/0094-one-oauth-connection-per-allow.md)), so Claude Code on a laptop and on a desktop are two rows called "Claude Code". Their dates tell them apart. A screen reader gets the dates too: each Disconnect button names the row's dates as its *description* (`aria-describedby`), which a screen reader reads after the button's name. For example, "Disconnect Claude Code, button, Connected Dec 1, 2026 · Never used".
+**The same app can appear twice.** Every press of Allow is its own connection ([0094](./adr/0094-one-oauth-connection-per-allow.md)), so Claude Code on a laptop and on a desktop are two rows called "Claude Code". Their dates tell them apart. A screen reader gets the dates too: each Disconnect button names the row's dates and what the app may do as its *description* (`aria-describedby`), which a screen reader reads after the button's name. For example, "Disconnect Claude Code, button, Connected Dec 1, 2026 · Never used Can search and read, not save". A token's Revoke has only its dates, since a token may always save.
 
 **Disconnect works like Revoke.** It takes two presses (`useConfirmPress`), and focus moves to the next row's button, or to the "Connected apps" heading once the list is empty (`useKeepFocus`). Tokens and apps share one list component in `ConnectClient.tsx`, `RemovableList`. The two differ only in their words and the route they call. The second press sends `DELETE /api/connections` with the connection's id. `disconnectApp` (`src/lib/oauth-connections.ts`) checks the session, then asks the store to delete the connection by its id *and* your user id together. So someone else's connection and one that's already gone both get the same `403`, and nobody can learn which ids exist. Deleting the row deletes its code and tokens with it (`onDelete: Cascade`), so the app's next MCP request gets a `401`, and so does its next refresh. To get back in, it has to send you to the consent page again.
 
@@ -812,6 +813,8 @@ The MCP spec says a server MUST answer too little access with a `403`, and SHOUL
 **Why it reads a copy.** A request's body is a stream, and a stream can be read only once. The library has an option for a body that's already been read, `parsedBody`, and that was the first plan. But then a body that's too big, or isn't JSON at all, would have to be answered here, with copies of the library's own errors. Instead the check reads a copy of the request (`req.clone()`), with the library's own reader (`readRequestBody`, which stops at the same 4 MB). Anything it can't read, it passes on, and the library gets the original, unread, and answers it as it always has. Only requests that may not save pay for the copy, so personal tokens and `snippets` connections take exactly the path they took before.
 
 **A batch with a save in it is refused whole.** JSON-RPC lets a client send several messages as one JSON array, called a *batch*, like a search and a save in one request. An HTTP request gets one status, so the whole batch gets the `403`, and the search in it doesn't run either. That's easier to reason about than a `403` for a request that half ran.
+
+**The Connect page says which apps can save.** `oauthStore.list` returns each connection's scope. The page turns it into a yes or no with the same `scopeMaySave`, and passes only that to the browser, so what each scope means is decided in one place. A row then says "Can search, read, and save" or "Can search and read, not save" under its dates ("Connected apps and Disconnect", above). There's no way to change it there. To let an app save, or stop it, you disconnect it and connect it again, which is a new connection anyway ([0094](./adr/0094-one-oauth-connection-per-allow.md)). Token rows don't get the line, because a personal token may always save.
 
 **Nothing creates a `snippets:read` connection yet.** The consent page still stores `snippets` on every Allow. The checkbox that lets you choose comes next on the roadmap. It was built in this order so that no deploy offers read-only before `/api/mcp` can enforce it.
 
