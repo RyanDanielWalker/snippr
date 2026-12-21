@@ -135,7 +135,9 @@ export function callsSave(body: unknown): boolean {
  * library's own errors. This way, anything this can't read is passed on
  * untouched, and the library answers it as it always has. The copy is read
  * with the library's own reader, so it stops at the same 4 MB the library
- * does.
+ * does. That reader isn't one of the SDK's documented entry points, only
+ * reachable through its `./*` export, so an upgrade that moves it fails the
+ * typecheck instead of breaking quietly.
  */
 async function asksToSave(req: Request): Promise<boolean> {
   try {
