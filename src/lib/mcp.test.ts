@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AskClaude } from "./ai";
 import { hashToken, type TokenOwner, type TokenStore } from "./api-tokens";
-import { handleMcpRequest, type McpDeps } from "./mcp";
+import { callsSave, handleMcpRequest, type McpDeps } from "./mcp";
 import { oauthServer } from "./oauth-server";
 import type { OAuthStore, StoredToken } from "./oauth-store";
 import type { IncrementUsage } from "./rate-limit";
@@ -75,6 +75,7 @@ const accessToken = (
   connectionId: string,
   lastUsedAt: Date | null,
   expiresAt = minutesAgo(-1),
+  scope = "snippets",
 ): StoredToken => ({
   id: `access-${connectionId}`,
   kind: "ACCESS",
@@ -85,7 +86,7 @@ const accessToken = (
     id: connectionId,
     userId: "user-me",
     clientId: "https://claude.ai/oauth/test-client",
-    scope: "snippets",
+    scope,
     lastUsedAt,
     user: { guestExpiresAt: null },
   },
@@ -95,6 +96,13 @@ const OAUTH_TOKENS: Record<string, StoredToken> = {
   [hashToken("snippr-access_mine")]: accessToken("app-mine", null),
   [hashToken("snippr-access_recent")]: accessToken("app-recent", minutesAgo(9)),
   [hashToken("snippr-access_old")]: accessToken("app-old", null, now),
+  // Connected with saving turned off (docs/adr/0099).
+  [hashToken("snippr-access_read")]: accessToken(
+    "app-read",
+    null,
+    minutesAgo(-1),
+    "snippets:read",
+  ),
 };
 
 function fakeDeps(extra: Snippet[] = []) {
@@ -211,7 +219,9 @@ function text(result: CallToolResult): string {
   return first.type === "text" ? first.text : "";
 }
 
-function mcpPost(authorization?: string) {
+const LIST_TOOLS = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+
+function mcpPost(authorization?: string, body: unknown = LIST_TOOLS) {
   return new Request("http://localhost/api/mcp", {
     method: "POST",
     headers: {
@@ -219,7 +229,7 @@ function mcpPost(authorization?: string) {
       Accept: "application/json, text/event-stream",
       ...(authorization ? { Authorization: authorization } : {}),
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    body: typeof body === "string" ? body : JSON.stringify(body),
   });
 }
 
@@ -410,6 +420,146 @@ describe("recording a token's use", () => {
     await handleMcpRequest(deps, mcpPost("Bearer snippr_nope"));
     await handleMcpRequest(deps, mcpPost());
     expect(deps.afterResponse).not.toHaveBeenCalled();
+  });
+});
+
+// docs/adr/0099, decision 3: a connection holding `snippets:read` isn't
+// offered save_snippet, and a call to it anyway is a 403 the app can act on.
+describe("a connection that can't save", () => {
+  const READ = "Bearer snippr-access_read";
+  const fields = { title: "Sleep", code: "sleep(1)", language: "python" };
+  const saveCall = (id: number) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name: "save_snippet", arguments: fields },
+  });
+
+  it.each([
+    ["a personal token", "snippr_mine", true],
+    ["an app holding snippets", "snippr-access_mine", true],
+    ["an app holding snippets:read", "snippr-access_read", false],
+  ])("offers saving to %s: %s", async (_who, token, offered) => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps, token);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).includes("save_snippet")).toBe(offered);
+    expect(tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["search_snippets", "get_snippet"]),
+    );
+    expect(client.getInstructions()?.includes("save to it")).toBe(offered);
+  });
+
+  it("can still search and read", async () => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps, "snippr-access_read");
+    const found = await call(client, "search_snippets", { query: "debounce" });
+    expect(JSON.parse(text(found))[0].id).toBe("snippet-mine");
+    const got = await call(client, "get_snippet", { id: "snippet-mine" });
+    expect(JSON.parse(text(got)).title).toBe("Debounce");
+  });
+
+  it("answers a save with a 403 that asks for snippets, and saves nothing", async () => {
+    const { deps, snippets } = fakeDeps();
+    const res = await handleMcpRequest(deps, mcpPost(READ, saveCall(1)));
+
+    expect(res.status).toBe(403);
+    // Read with the SDK's own parser, as for the 401 above.
+    expect(extractWWWAuthenticateParams(res)).toEqual({
+      resourceMetadataUrl: new URL(
+        "http://localhost/.well-known/oauth-protected-resource/api/mcp",
+      ),
+      scope: "snippets",
+      error: "insufficient_scope",
+    });
+    expect((await res.json()).error).toMatch(/connected without saving/);
+    expect(deps.snippets.create).not.toHaveBeenCalled();
+    expect(snippets.has("snippet-new")).toBe(false);
+  });
+
+  // An app that listed the tools before it was connected again might still
+  // call save_snippet. The SDK's client gets the 403, not a saved snippet.
+  it("refuses a save from the SDK's own client", async () => {
+    const { deps } = fakeDeps();
+    const client = await connect(deps, "snippr-access_read");
+    await expect(call(client, "save_snippet", fields)).rejects.toMatchObject({
+      code: 403,
+      message: expect.stringMatching(/connected without saving/),
+    });
+    expect(deps.snippets.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a whole batch with a save in it", async () => {
+    const { deps } = fakeDeps();
+    const search = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "search_snippets", arguments: { query: "x" } },
+    };
+    const res = await handleMcpRequest(
+      deps,
+      mcpPost(READ, [search, saveCall(2)]),
+    );
+    expect(res.status).toBe(403);
+    expect(deps.search.ask).not.toHaveBeenCalled();
+    expect(deps.snippets.create).not.toHaveBeenCalled();
+  });
+
+  it("still counts as a use of the connection", async () => {
+    const { deps, afterWork } = fakeDeps();
+    await handleMcpRequest(deps, mcpPost(READ, saveCall(1)));
+    await afterWork[0]();
+    expect(deps.recordConnectionUse).toHaveBeenCalledWith(
+      "app-read",
+      "user-me",
+      now,
+    );
+  });
+
+  // The body is read from a copy, so the library still answers anything
+  // that isn't a save, including a body it can't parse, as it always has.
+  it("leaves a body that isn't JSON to the library's own error", async () => {
+    const { deps } = fakeDeps();
+    const res = await handleMcpRequest(deps, mcpPost(READ, "{not json"));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe(-32700);
+  });
+
+  it("lets an app holding snippets save, as before", async () => {
+    const { deps, snippets } = fakeDeps();
+    const client = await connect(deps, "snippr-access_mine");
+    const result = await call(client, "save_snippet", fields);
+    expect(result.isError).toBeFalsy();
+    expect(snippets.get("snippet-new")).toMatchObject({
+      ...fields,
+      userId: "user-me",
+    });
+  });
+});
+
+// Bodies that aren't the shape it expects never count as a save. The library
+// answers those itself.
+describe("callsSave", () => {
+  const save = { method: "tools/call", params: { name: "save_snippet" } };
+
+  it.each([
+    ["a save", save, true],
+    ["a save inside a batch", [{ method: "tools/list" }, save], true],
+    [
+      "a search",
+      { method: "tools/call", params: { name: "search_snippets" } },
+      false,
+    ],
+    ["a list of tools", { method: "tools/list" }, false],
+    ["a call with no params", { method: "tools/call" }, false],
+    ["a save named by another method", { method: "save_snippet" }, false],
+    ["null", null, false],
+    ["a string", "save_snippet", false],
+    ["an empty batch", [], false],
+    ["a batch of nulls", [null, 1], false],
+  ])("is %s: %s", (_what, body, expected) => {
+    expect(callsSave(body)).toBe(expected);
   });
 });
 

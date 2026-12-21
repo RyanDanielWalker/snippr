@@ -91,3 +91,25 @@ export function bearerChallenge(
   if (tokenSent) params.push('error="invalid_token"');
   return `Bearer ${params.join(", ")}`;
 }
+
+/**
+ * The `WWW-Authenticate` header on `/api/mcp`'s `403`, for an app that tried
+ * to save on a connection that can only search and read (docs/adr/0099,
+ * decision 3). For example:
+ *
+ * ```text
+ * Bearer error="insufficient_scope", scope="snippets", resource_metadata="https://snippr.dev/.well-known/oauth-protected-resource/api/mcp"
+ * ```
+ *
+ * The MCP spec says a server SHOULD name the error and the scope the request
+ * needed. It matters for Claude in particular: it asks you for more access
+ * (*step-up*) only on a `403` that says `insufficient_scope`, and treats any
+ * other `403` as final.
+ */
+export function insufficientScopeChallenge(server: OAuthServer): string {
+  return [
+    'Bearer error="insufficient_scope"',
+    `scope="${OAUTH_SCOPE}"`,
+    `resource_metadata="${resourceMetadataUrl(server)}"`,
+  ].join(", ");
+}

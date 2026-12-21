@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { apiError, unexpectedError } from "@/lib/api-errors";
@@ -14,7 +15,10 @@ import {
 import type { ApiUser } from "@/lib/auth";
 import { searchSnippets, type AiSearchDeps } from "@/lib/ai-search";
 import { LANGUAGES } from "@/lib/field-limits";
-import { bearerChallenge } from "@/lib/oauth-metadata";
+import {
+  bearerChallenge,
+  insufficientScopeChallenge,
+} from "@/lib/oauth-metadata";
 import {
   ACCESS_TOKEN_PREFIX,
   REFRESH_TOKEN_PREFIX,
@@ -58,9 +62,21 @@ export type McpDeps = SignInDeps & {
 
 type SignedIn = NonNullable<ApiUser>;
 
+/**
+ * What the server tells the model about itself. An app that can't save
+ * doesn't hear about saving, the same way it isn't offered the tool
+ * (docs/adr/0099, decision 3).
+ */
 const INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
 Search it when the user asks for code or a prompt they may have saved before,
 and save to it when they ask to keep something. Every snippet belongs to the user.`;
+
+const READ_ONLY_INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
+Search it when the user asks for code or a prompt they may have saved before.
+Every snippet belongs to the user.`;
+
+/** The one tool a connection without `snippets` may not use. */
+const SAVE_TOOL = "save_snippet";
 
 export async function handleMcpRequest(
   deps: McpDeps,
@@ -69,15 +85,79 @@ export async function handleMcpRequest(
   const now = (deps.now ?? (() => new Date()))();
   const signIn = await signInWithToken(deps, req, now);
   if (!signIn) return refused(deps, req);
-  const { user } = signIn;
+  const { user, maySave } = signIn;
   recordUseLater(deps, signIn, now);
+  if (!maySave && (await asksToSave(req))) return saveRefused(deps);
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  await mcpServer(deps, user).connect(transport);
+  await mcpServer(deps, user, { maySave }).connect(transport);
   return transport.handleRequest(req);
+}
+
+/**
+ * Whether a JSON-RPC body calls `save_snippet`, alone or anywhere in a
+ * *batch*, which is several messages sent as one JSON array. A batch with a
+ * save in it is refused whole: an HTTP request gets one status, and a `403`
+ * that also ran the searches beside it would be harder to reason about than
+ * one that ran nothing.
+ */
+export function callsSave(body: unknown): boolean {
+  const messages: unknown[] = Array.isArray(body) ? body : [body];
+  return messages.some((message) => {
+    if (typeof message !== "object" || message === null) return false;
+    const { method, params } = message as {
+      method?: unknown;
+      params?: unknown;
+    };
+    return (
+      method === "tools/call" &&
+      typeof params === "object" &&
+      params !== null &&
+      (params as { name?: unknown }).name === SAVE_TOOL
+    );
+  });
+}
+
+/**
+ * Reads the body of a request that may not save, to see if it tries to.
+ *
+ * This has to happen before the MCP library sees the request. A read-only
+ * server has no `save_snippet`, so the library would answer a call to it
+ * with a JSON-RPC error inside a `200`, and the spec asks for a `403`.
+ *
+ * A request's body can be read only once, so this reads a copy (`clone()`)
+ * and the library still gets the original, unread. The library could be
+ * handed the parsed body instead (its `parsedBody` option), but then a body
+ * that's too big or isn't JSON would need answering here, in copies of the
+ * library's own errors. This way, anything this can't read is passed on
+ * untouched, and the library answers it as it always has. The copy is read
+ * with the library's own reader, so it stops at the same 4 MB the library
+ * does.
+ */
+async function asksToSave(req: Request): Promise<boolean> {
+  try {
+    const body = await readRequestBody(req.clone());
+    return !body.tooLarge && callsSave(JSON.parse(body.text));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `403` for an app that tried to save on a connection that can only
+ * search and read (docs/adr/0099, decision 3). It shouldn't happen, since
+ * the app was never offered the tool, but an app can still be working from
+ * a list of tools it got before it was connected again.
+ */
+function saveRefused(deps: McpDeps): Response {
+  return apiError(
+    403,
+    "This app was connected without saving. To let it save, disconnect it on snippr.dev/connect and connect it again with saving on.",
+    { "WWW-Authenticate": insufficientScopeChallenge(deps.oauthServer()) },
+  );
 }
 
 /**
@@ -174,10 +254,19 @@ async function runTool(
   }
 }
 
-export function mcpServer(deps: McpDeps, user: SignedIn): McpServer {
+/**
+ * A fresh server for one request. `maySave` comes from sign-in: without it,
+ * `save_snippet` isn't registered, so the app is never offered it
+ * (docs/adr/0099, decision 3).
+ */
+export function mcpServer(
+  deps: McpDeps,
+  user: SignedIn,
+  { maySave }: { maySave: boolean },
+): McpServer {
   const server = new McpServer(
     { name: "snippr", version: "1.9.2" },
-    { instructions: INSTRUCTIONS },
+    { instructions: maySave ? INSTRUCTIONS : READ_ONLY_INSTRUCTIONS },
   );
 
   server.registerTool(
@@ -214,8 +303,10 @@ export function mcpServer(deps: McpDeps, user: SignedIn): McpServer {
     ({ id }) => runTool(deps, () => getSnippet(deps.snippets, user, id)),
   );
 
+  if (!maySave) return server;
+
   server.registerTool(
-    "save_snippet",
+    SAVE_TOOL,
     {
       title: "Save a snippet",
       description:

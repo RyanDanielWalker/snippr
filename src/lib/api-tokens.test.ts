@@ -193,6 +193,7 @@ describe("signInWithToken", () => {
       user: me,
       kind: "personal",
       used: { id: "token-mine", lastUsedAt: null },
+      maySave: true,
     });
   });
 
@@ -232,7 +233,11 @@ describe("signInWithToken, with an OAuth access token", () => {
   /** Signs in with ACCESS, stored as a good token with some changes. */
   async function signInOAuth(
     changes: Partial<OAuthToken> = {},
-    { token = ACCESS, guestExpiresAt = null as Date | null } = {},
+    {
+      token = ACCESS,
+      guestExpiresAt = null as Date | null,
+      scope = "snippets",
+    } = {},
   ) {
     const store = fakeStore();
     const stored: OAuthToken = {
@@ -245,7 +250,7 @@ describe("signInWithToken, with an OAuth access token", () => {
         id: "connection-mine",
         userId: "user-me",
         clientId: "https://claude.ai/oauth/test-client",
-        scope: "snippets",
+        scope,
         lastUsedAt: at,
         user: { guestExpiresAt },
       },
@@ -264,8 +269,20 @@ describe("signInWithToken, with an OAuth access token", () => {
       user: me,
       kind: "oauth",
       used: { id: "connection-mine", lastUsedAt: at },
+      maySave: true,
     });
     expect(store.findUser).not.toHaveBeenCalled();
+  });
+
+  // docs/adr/0099, decision 3: the connection's scope decides whether the
+  // request may save, and only `snippets` may.
+  it.each([
+    ["snippets:read", false],
+    ["something-new", false],
+    ["snippets", true],
+  ])("says a connection holding %j may save: %s", async (scope, maySave) => {
+    const { result } = await signInOAuth({}, { scope });
+    expect(result).toMatchObject({ kind: "oauth", maySave });
   });
 
   it("is null for one that isn't stored, like after a disconnect", async () => {
@@ -374,6 +391,7 @@ describe("createToken", () => {
       user: me,
       kind: "personal",
       used: { id: body.id, lastUsedAt: null },
+      maySave: true,
     });
   });
 });

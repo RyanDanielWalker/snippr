@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { oauthServer } from "./oauth-server";
+import { oauthServer, scopeMaySave } from "./oauth-server";
 
 describe("oauthServer", () => {
   it.each(["https://snippr.dev", "https://snippr.dev/"])(
@@ -35,5 +35,24 @@ describe("oauthServer", () => {
 
   it("throws without an address instead of guessing one", () => {
     expect(() => oauthServer({})).toThrow("NEXTAUTH_URL");
+  });
+});
+
+// docs/adr/0099, decisions 1 and 3: only the wider scope saves, and anything
+// unexpected gets the narrower access, never the wider.
+describe("scopeMaySave", () => {
+  it("lets a connection holding snippets save", () => {
+    expect(scopeMaySave("snippets")).toBe(true);
+  });
+
+  it.each([
+    "snippets:read",
+    "",
+    "Snippets",
+    " snippets",
+    "snippets snippets:read",
+    "snippets:write",
+  ])("doesn't let %j save", (scope) => {
+    expect(scopeMaySave(scope)).toBe(false);
   });
 });

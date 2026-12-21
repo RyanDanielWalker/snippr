@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { apiError, unauthorized } from "@/lib/api-errors";
 import type { ApiUser } from "@/lib/auth";
 import { isGuest } from "@/lib/guest";
-import { ACCESS_TOKEN_PREFIX } from "@/lib/oauth-server";
+import { ACCESS_TOKEN_PREFIX, scopeMaySave } from "@/lib/oauth-server";
 import type { OAuthStore } from "@/lib/oauth-store";
 import { parseBody } from "@/lib/request-body";
 import { createTokenSchema, deleteByIdSchema } from "@/lib/schemas";
@@ -100,6 +100,12 @@ export type TokenSignIn = {
   user: NonNullable<ApiUser>;
   kind: "personal" | "oauth";
   used: { id: string; lastUsedAt: Date | null };
+  /**
+   * Whether this request may save new snippets (docs/adr/0099). Always for
+   * a personal token, which has no scope (decision 4). For an app, it
+   * depends on the scope its connection was given.
+   */
+  maySave: boolean;
 };
 
 export type SignInDeps = {
@@ -142,6 +148,7 @@ async function signInPersonal(
     user: { id: owner.id, isGuest: false },
     kind: "personal",
     used: owner.token,
+    maySave: true,
   };
 }
 
@@ -166,11 +173,14 @@ async function signInOAuth(
   ) {
     return null;
   }
-  const { id, userId, lastUsedAt } = found.connection;
+  const { id, userId, lastUsedAt, scope } = found.connection;
   return {
     user: { id: userId, isGuest: false },
     kind: "oauth",
     used: { id, lastUsedAt },
+    // Read from the connection, not the token, so a refreshed token can
+    // never hold more than the Allow that made it.
+    maySave: scopeMaySave(scope),
   };
 }
 
