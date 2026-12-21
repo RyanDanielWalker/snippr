@@ -2,7 +2,12 @@ import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { hashToken } from "../src/lib/api-tokens";
-import { ACCESS_TOKEN_PREFIX, oauthServer } from "../src/lib/oauth-server";
+import {
+  ACCESS_TOKEN_PREFIX,
+  OAUTH_READ_SCOPE,
+  OAUTH_SCOPE,
+  oauthServer,
+} from "../src/lib/oauth-server";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { formatCreated } from "../src/lib/snippet-date";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
@@ -23,6 +28,8 @@ type SeededConnection = {
   createdAt: Date;
   /** What the app sends as `Authorization: Bearer ...`. */
   accessToken: string;
+  /** What it was allowed. Leave it out for `snippets`, which may save. */
+  scope?: string;
 };
 
 /**
@@ -64,7 +71,7 @@ async function signInMember(
           create: connections.map((c) => ({
             clientId: "https://claude.ai/oauth/claude-code-client-metadata",
             clientName: c.clientName,
-            scope: "snippets",
+            scope: c.scope ?? OAUTH_SCOPE,
             createdAt: c.createdAt,
             tokens: {
               create: [
@@ -216,6 +223,11 @@ test("a token's line says when it was last used", async ({ page, baseURL }) => {
     .filter({ hasText: "Laptop" })
     .getByText(/^Made /);
   await expect(line).toHaveText(/ · Never used$/);
+  // A token may always save, so only an app's row says what it can do.
+  await expect(
+    page.getByRole("button", { name: "Revoke Laptop", exact: true }),
+  ).toHaveAccessibleDescription(/ · Never used$/);
+  await expect(page.getByText(/^Can search/)).toHaveCount(0);
 
   // Any MCP request counts. This one asks for the tool list.
   const res = await page.request.post("/api/mcp", {
@@ -244,7 +256,8 @@ test("a token's line says when it was last used", async ({ page, baseURL }) => {
 // Connected apps sit under the tokens, and Disconnect behaves like Revoke
 // (ADR 0093): two presses, then the row leaves and focus goes to the next
 // app's button, or the heading once none are left. The app's access token
-// stops working as soon as its row is gone.
+// stops working as soon as its row is gone. Each row also says whether the
+// app can save (ADR 0099), so one of the two is read-only.
 test("disconnecting an app signs it out, and focus follows", async ({
   page,
   baseURL,
@@ -264,6 +277,7 @@ test("disconnecting an app signs it out, and focus follows", async ({
         clientName: "Claude",
         createdAt: new Date("2026-12-02T12:00:00Z"),
         accessToken: desktop,
+        scope: OAUTH_READ_SCOPE,
       },
     ],
   );
@@ -295,6 +309,16 @@ test("disconnecting an app signs it out, and focus follows", async ({
   await expect(apps.nth(0)).toContainText("Claude Code");
   await expect(apps.nth(0).getByText(/^Connected /)).toHaveText(
     /^Connected Dec \d, 2026 · /,
+  );
+
+  // What each may do is on the page, and Disconnect's description ends
+  // with it, after the dates, so a screen reader hears it too.
+  await expect(apps.nth(0)).toContainText("Can search, read, and save");
+  await expect(apps.nth(1)).toContainText("Can search and read, not save");
+  await expect(
+    page.getByRole("button", { name: "Disconnect Claude", exact: true }),
+  ).toHaveAccessibleDescription(
+    /^Connected Dec \d, 2026 · .+ Can search and read, not save$/,
   );
 
   const first = page.getByRole("button", {

@@ -23,6 +23,17 @@ type Row = {
   createdAt: string;
   /** Null until an MCP request signs in with it (docs/adr/0092). */
   lastUsedAt: string | null;
+  /**
+   * Whether a connected app may save new snippets (docs/adr/0099). Left out
+   * for a token, which always may, so its row doesn't say.
+   */
+  canSave?: boolean;
+};
+
+/** The line under a connected app's dates. */
+const ACCESS = {
+  save: "Can search, read, and save",
+  read: "Can search and read, not save",
 };
 
 /**
@@ -312,7 +323,8 @@ function TokenList({
 /**
  * Apps connected through OAuth, each from one press of Allow on the consent
  * page (docs/adr/0093, docs/adr/0094). The same app on two machines is two
- * rows, so each row's dates are read out with its button.
+ * rows, so each row's dates are read out with its button, followed by
+ * whether it can save.
  */
 function ConnectionList({ connections }: { connections: Row[] }) {
   return (
@@ -380,6 +392,7 @@ function RemovableItem({
   const toast = useToast();
   const confirm = useConfirmPress();
   const datesId = useId();
+  const accessId = useId();
   const [error, setError] = useState<string | null>(null);
   const [removing, startRemoving] = useTransition();
 
@@ -427,6 +440,11 @@ function RemovableItem({
             "Never used"
           )}
         </p>
+        {row.canSave !== undefined && (
+          <p id={accessId} className="text-xs text-fg-subtle">
+            {row.canSave ? ACCESS.save : ACCESS.read}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-xs text-danger-text mt-1">
             {error}
@@ -440,9 +458,12 @@ function RemovableItem({
         data-focus-primary
         // The visible label plus which row, so a screen reader hears both.
         // The dates follow as its description, which tells apart two rows
-        // with the same name.
+        // with the same name, and then what an app may do, so the choice to
+        // disconnect it is heard with the reason someone might.
         aria-label={`${label} ${row.name}`}
-        aria-describedby={datesId}
+        aria-describedby={
+          row.canSave === undefined ? datesId : `${datesId} ${accessId}`
+        }
         className={`text-xs rounded-box px-3 py-1.5 transition ${
           confirm.armed
             ? "bg-danger hover:bg-danger-hover text-danger-fg"

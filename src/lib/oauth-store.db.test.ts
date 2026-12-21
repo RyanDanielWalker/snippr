@@ -191,10 +191,14 @@ describe("withConnectLock", () => {
 });
 
 describe("list", () => {
-  it("lists only the user's connections, oldest first, without the client id", async () => {
+  it("lists only the user's connections, oldest first, with each one's scope and without the client id", async () => {
     const older = await allow(ana.id, "older", { clientName: "Older" });
     await trade("older", "older");
-    const newer = await allow(ana.id, "newer", { clientName: "Newer" });
+    // One of each scope, so the Connect page can say which may save.
+    const newer = await allow(ana.id, "newer", {
+      clientName: "Newer",
+      scope: "snippets:read",
+    });
     await trade("newer", "newer");
     await allow(ben.id, "bens");
     await trade("bens", "bens");
@@ -212,12 +216,14 @@ describe("list", () => {
       {
         id: older.id,
         clientName: "Older",
+        scope: "snippets",
         createdAt: after(0),
         lastUsedAt: null,
       },
       {
         id: newer.id,
         clientName: "Newer",
+        scope: "snippets:read",
         createdAt: after(DAY),
         lastUsedAt: null,
       },

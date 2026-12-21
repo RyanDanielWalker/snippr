@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
+import { scopeMaySave } from "@/lib/oauth-server";
 import { oauthStore } from "@/lib/oauth-store";
 import { tokenStore } from "@/lib/token-store";
 import ConnectClient from "@/components/ConnectClient";
@@ -27,7 +28,12 @@ export default async function ConnectPage() {
       <ConnectClient
         isGuest={session.user.isGuest}
         tokens={tokens.map((t) => toRow(t.id, t.name, t))}
-        connections={connections.map((c) => toRow(c.id, c.clientName, c))}
+        // The page gets a yes or no, not the scope, so what each scope
+        // means stays in scopeMaySave (docs/adr/0099).
+        connections={connections.map((c) => ({
+          ...toRow(c.id, c.clientName, c),
+          canSave: scopeMaySave(c.scope),
+        }))}
       />
     </ToastProvider>
   );

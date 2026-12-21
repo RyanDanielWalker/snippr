@@ -17,6 +17,11 @@ import { prisma } from "@/lib/prisma";
 export type ConnectionSummary = {
   id: string;
   clientName: string;
+  /**
+   * What it was allowed when you pressed Allow, like `snippets` or
+   * `snippets:read`. `scopeMaySave` in oauth-server.ts says what that means.
+   */
+  scope: string;
   createdAt: Date;
   /** When an MCP request last signed in through it, or null if none has. */
   lastUsedAt: Date | null;
@@ -211,7 +216,13 @@ export const oauthStore: OAuthStore = {
     prisma.oAuthConnection.findMany({
       where: { userId, ...hasRefreshToken(now) },
       orderBy: { createdAt: "asc" },
-      select: { id: true, clientName: true, createdAt: true, lastUsedAt: true },
+      select: {
+        id: true,
+        clientName: true,
+        scope: true,
+        createdAt: true,
+        lastUsedAt: true,
+      },
     }),
 
   async disconnect(id, userId) {
