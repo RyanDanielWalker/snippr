@@ -450,19 +450,28 @@ describe("a connection that can't save", () => {
     expect(client.getInstructions()?.includes("save to it")).toBe(offered);
   });
 
-  // docs/adr/0100: without this, Claude took the missing tool to mean Snippr
-  // can't save, and looked for another way in.
+  // docs/adr/0101: without this, Claude took the missing tool to mean Snippr
+  // can't save, and looked for another way in. Checked in both places because
+  // claude.ai reads tool descriptions but doesn't seem to read instructions.
   it("tells only a read-only app that saving was turned off, and how to turn it on", async () => {
     const { deps } = fakeDeps();
-    const told = async (token: string) =>
-      (await connect(deps, token)).getInstructions();
+    const told = async (token: string) => {
+      const client = await connect(deps, token);
+      const { tools } = await client.listTools();
+      const search = tools.find((t) => t.name === "search_snippets");
+      return [search?.description, client.getInstructions()];
+    };
 
-    const readOnly = await told("snippr-access_read");
-    expect(readOnly).toContain("This app was connected without saving");
-    expect(readOnly).toContain("snippr.dev/connect");
-    expect(readOnly).toContain('"Let it save new snippets" ticked');
+    for (const text of await told("snippr-access_read")) {
+      expect(text).toContain("the user turned saving off");
+      expect(text).toContain("snippr.dev/connect");
+      expect(text).toContain('"Let it save new snippets" ticked');
+    }
     for (const token of ["snippr_mine", "snippr-access_mine"]) {
-      expect(await told(token)).not.toContain("without saving");
+      for (const text of await told(token)) {
+        expect(text).toBeTruthy();
+        expect(text).not.toContain("saving off");
+      }
     }
   });
 

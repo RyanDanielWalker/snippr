@@ -64,10 +64,14 @@ export type McpDeps = SignInDeps & {
 type SignedIn = NonNullable<ApiUser>;
 
 /**
- * What the server tells the model about itself. An app that can't save hears
- * why (docs/adr/0100). When it only had a tool missing, Claude took that to
- * mean Snippr can't save at all, and tried to do it through a browser.
+ * Why a read-only app has no save tool. It goes in a tool's description
+ * because claude.ai doesn't seem to show its model the instructions below
+ * (docs/adr/0101). Told nothing, Claude took the missing tool to mean Snippr
+ * can't save at all, and tried to do it through a browser.
  */
+const SAVING_OFF = `This app can't save: the user turned saving off when they connected it. To turn it on, they disconnect this app on snippr.dev/connect, connect it again, and leave "${SAVE_CHOICE_LABEL}" ticked.`;
+
+/** What the server tells the model about itself. Not every app passes it on. */
 const INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
 Search it when the user asks for code or a prompt they may have saved before,
 and save to it when they ask to keep something. Every snippet belongs to the user.`;
@@ -76,11 +80,11 @@ const READ_ONLY_INSTRUCTIONS = `Snippr is the user's own library of code snippet
 Search it when the user asks for code or a prompt they may have saved before.
 Every snippet belongs to the user.
 
-This app was connected without saving, so it has no tool for that here. The user
-chose this when connecting it. If they ask to save something, say so, and don't
-save it to Snippr some other way unless they ask. To turn saving on, they
-disconnect this app on snippr.dev/connect, connect it again, and leave
-"${SAVE_CHOICE_LABEL}" ticked.`;
+${SAVING_OFF} If they ask to save something, say so, and don't save it to
+Snippr some other way unless they ask.`;
+
+const SEARCH_DESCRIPTION =
+  "Finds snippets in the user's library that match a description, using Claude. Searches every folder, but not snippets the user archived or deleted. Returns the matches, best first, with their contents.";
 
 /** The one tool a connection without `snippets` may not use. */
 const SAVE_TOOL = "save_snippet";
@@ -282,8 +286,9 @@ export function mcpServer(
     "search_snippets",
     {
       title: "Search snippets",
-      description:
-        "Finds snippets in the user's library that match a description, using Claude. Searches every folder, but not snippets the user archived or deleted. Returns the matches, best first, with their contents.",
+      description: maySave
+        ? SEARCH_DESCRIPTION
+        : `${SEARCH_DESCRIPTION} ${SAVING_OFF}`,
       inputSchema: {
         query: z
           .string()

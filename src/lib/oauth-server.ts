@@ -28,7 +28,7 @@ export function scopeMaySave(scope: string): boolean {
 /**
  * The words beside the consent page's checkbox. Here because the MCP server
  * quotes them too, to tell a read-only app how saving is turned on
- * (docs/adr/0100), and the two have to match.
+ * (docs/adr/0101), and the two have to match.
  */
 export const SAVE_CHOICE_LABEL = "Let it save new snippets";
 

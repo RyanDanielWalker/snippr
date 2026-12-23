@@ -131,6 +131,7 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0097](./0097-close-1-9-and-scope-1-9-1-to-an-audit-of-the-oauth-server.md) | Close 1.9 and scope 1.9.1 to an audit of the OAuth server | Accepted |
 | [0098](./0098-close-1-9-1-and-scope-1-9-2-to-the-oauth-audits-other-findings.md) | Close 1.9.1 and scope 1.9.2 to the OAuth audit's other findings | Accepted |
 | [0099](./0099-close-1-9-2-and-scope-1-10-to-a-read-only-connection.md) | Close 1.9.2 and scope 1.10 to a read-only connection | Accepted; what a read-only app is told about saving superseded by [0100](./0100-tell-a-read-only-app-why-it-cant-save.md) |
-| [0100](./0100-tell-a-read-only-app-why-it-cant-save.md) | Tell a read-only app why it can't save | Accepted |
+| [0100](./0100-tell-a-read-only-app-why-it-cant-save.md) | Tell a read-only app why it can't save | Accepted; where it's said, and the wording, superseded by [0101](./0101-say-saving-is-off-in-the-search-tools-description.md) |
+| [0101](./0101-say-saving-is-off-in-the-search-tools-description.md) | Say saving is off in the search tool's description | Accepted |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.

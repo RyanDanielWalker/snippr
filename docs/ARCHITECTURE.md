@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-23 (after ADR 0100). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-23 (after ADR 0101). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -844,7 +844,9 @@ The scope is stored on the connection, in `OAuthConnection.scope`, when you pres
 
 **An app that can't save isn't offered the tool.** `mcpServer` registers `save_snippet` only when `maySave` is true. So the model never sees a tool it can't use, and doesn't try and fail.
 
-**It's told why instead** ([0100](./adr/0100-tell-a-read-only-app-why-it-cant-save.md)). When an app connects, the server sends it a few sentences about itself, its *instructions*, which the app can give to its model. For a read-only app they say that you connected it without saving, and how to turn saving on. At first they just left saving out. Then Ryan tried it in claude.ai on 2026-12-23. Claude saw no save tool, decided Snippr couldn't save at all, and tried to do it through a browser. A missing tool looks the same as a missing feature unless someone says which it is. This is help, not a lock: a model may not follow it. What stops the save is the missing tool, and the `403` below. The sentence quotes the consent page's checkbox, so both read the label from `SAVE_CHOICE_LABEL` in `src/lib/oauth-server.ts`.
+**It's told why instead** ([0100](./adr/0100-tell-a-read-only-app-why-it-cant-save.md), [0101](./adr/0101-say-saving-is-off-in-the-search-tools-description.md)). A missing tool looks the same as a missing feature unless someone says which it is. When Ryan first tried it in claude.ai on 2026-12-23, Claude saw no save tool, decided Snippr couldn't save at all, and tried to do it through a browser. So for a read-only app, the end of `search_snippets`' description says that you turned saving off, and how to turn it on (`SAVING_OFF` in `src/lib/mcp.ts`).
+
+It's in a tool's description, an odd place for it, because that's what every app shows its model. An MCP server can also send *instructions*, a few sentences about itself, when an app connects. That was the first try, and it worked in Claude Code. In claude.ai nothing changed, since it doesn't seem to pass instructions on. They still say it, for the apps that do, and add that Claude shouldn't save some other way unless you ask. Both are help, not a lock: a model may not follow them. What stops the save is the missing tool, and the `403` below. The text quotes the consent page's checkbox, so both read the label from `SAVE_CHOICE_LABEL` in `src/lib/oauth-server.ts`.
 
 **A save anyway gets a `403`.** An app could still be working from a list of tools it got before it was connected again. So before the MCP library runs, `handleMcpRequest` looks at the body of any request that may not save. If it calls `save_snippet`, the answer is:
 
@@ -867,7 +869,7 @@ The MCP spec says a server MUST answer too little access with a `403`, and SHOUL
 
 **You choose on the consent page.** Untick "Let it save new snippets" before pressing Allow and the connection is stored as `snippets:read` ("Whether it may save", under "The consent page"). `/api/mcp` learned to refuse a save before that checkbox was built, so that no deploy offered read-only without enforcing it.
 
-**Tests.** `mcp.test.ts` checks the tool list and the instructions for each scope, the `403`, and the batch. `oauth-authorize.test.ts` checks every pairing of what was asked for and what was ticked. `oauth-tokens.db.test.ts` refreshes a read-only connection three times on Postgres and checks it still can't save. `e2e/oauth.spec.ts` does the whole thing in a browser: it unticks the box, reads `snippets:read` in the token answer, finds no save tool, gets the `403` before and after a refresh, and finds the line on the Connect page.
+**Tests.** `mcp.test.ts` checks the tool list, the search tool's description, and the instructions for each scope, the `403`, and the batch. `oauth-authorize.test.ts` checks every pairing of what was asked for and what was ticked. `oauth-tokens.db.test.ts` refreshes a read-only connection three times on Postgres and checks it still can't save. `e2e/oauth.spec.ts` does the whole thing in a browser: it unticks the box, reads `snippets:read` in the token answer, finds no save tool, gets the `403` before and after a refresh, and finds the line on the Connect page.
 
 ### Discovery
 
