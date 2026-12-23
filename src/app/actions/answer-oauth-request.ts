@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { answerRequest } from "@/lib/oauth-authorize";
+import { answerRequest, type ConsentAnswer } from "@/lib/oauth-authorize";
 import { testClientHost } from "@/lib/oauth-clients";
 import { oauthServer } from "@/lib/oauth-server";
 import { oauthStore } from "@/lib/oauth-store";
@@ -15,14 +15,16 @@ import { oauthStore } from "@/lib/oauth-store";
  */
 
 export async function allowAction(form: FormData) {
-  await answer(form, "allow");
+  // A browser sends nothing for an unticked checkbox, so a missing field is
+  // someone saying no to saving. A broken or hand-made form gets the same.
+  await answer(form, { allow: true, save: form.has("save") });
 }
 
 export async function denyAction(form: FormData) {
-  await answer(form, "deny");
+  await answer(form, { allow: false });
 }
 
-async function answer(form: FormData, choice: "allow" | "deny") {
+async function answer(form: FormData, choice: ConsentAnswer) {
   const request = form.get("request");
   const next = await answerRequest(
     {

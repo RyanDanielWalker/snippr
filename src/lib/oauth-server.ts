@@ -12,6 +12,7 @@
  */
 export const OAUTH_SCOPE = "snippets";
 export const OAUTH_READ_SCOPE = "snippets:read";
+export type OAuthScope = typeof OAUTH_SCOPE | typeof OAUTH_READ_SCOPE;
 
 /**
  * Whether a connection holding this stored scope may save new snippets.

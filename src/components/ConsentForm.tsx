@@ -12,20 +12,43 @@ const secondary =
 
 /**
  * Allow and Deny on the consent page. `request` is the app's request, as the
- * text after the `?`, and the action checks it again. At the limit there's
- * no Allow, and Deny becomes Cancel, which tells the app the same thing.
+ * text after the `?`, and the action checks it again. `offerSave` adds the
+ * checkbox that decides whether the app may save, for an app that asked to.
+ * At the limit there's no Allow, and Deny becomes Cancel, which tells the app
+ * the same thing.
  */
 export default function ConsentForm({
   request,
+  offerSave = false,
   atLimit = false,
 }: {
   request: string;
+  offerSave?: boolean;
   atLimit?: boolean;
 }) {
   return (
-    <form className="flex flex-wrap items-center justify-center gap-3">
+    <form className="space-y-6">
       <input type="hidden" name="request" value={request} />
-      <Buttons atLimit={atLimit} />
+      {offerSave && (
+        <label
+          htmlFor="consent-save"
+          className="flex w-fit mx-auto items-center gap-3 py-1 text-fg cursor-pointer"
+        >
+          {/* Ticked to start with: the app asked to save, and all it can do
+              with that is add snippets (docs/adr/0099, decision 2). */}
+          <input
+            type="checkbox"
+            id="consent-save"
+            name="save"
+            defaultChecked
+            className="size-5 shrink-0 accent-inverse cursor-pointer"
+          />
+          Let it save new snippets
+        </label>
+      )}
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Buttons atLimit={atLimit} />
+      </div>
     </form>
   );
 }

@@ -6,6 +6,7 @@ import {
   answerRequest,
   checkRequest,
   returnHost,
+  type ConsentAnswer,
 } from "./oauth-authorize";
 import type { NewConnection } from "./oauth-store";
 
@@ -77,6 +78,9 @@ function setup({ connected = 0, redirectUris = [CALLBACK] } = {}) {
   return { deps, saved, locks, fetch };
 }
 
+const ALLOW: ConsentAnswer = { allow: true, save: true };
+const DENY: ConsentAnswer = { allow: false };
+
 const query = (url: string) => Object.fromEntries(new URL(url).searchParams);
 
 describe("checkRequest", () => {
@@ -87,20 +91,33 @@ describe("checkRequest", () => {
         client: { id: CLIENT_ID, name: "Claude" },
         redirectUri: CALLBACK,
         codeChallenge: CHALLENGE,
+        scope: "snippets",
         state: "a b&c=d",
       },
     });
   });
 
   it.each([
-    ["no scope", { scope: null }],
-    ["an empty scope", { scope: "" }],
-    ["another scope beside it", { scope: "openid snippets" }],
-    ["no state", { state: null }],
-  ])("accepts %s", async (_, changes) => {
-    expect(await checkRequest(setup().deps, request(changes))).toMatchObject({
+    // Naming none has meant `snippets` since 1.9.
+    ["no scope", null, "snippets"],
+    ["an empty scope", "", "snippets"],
+    ["another scope beside it", "openid snippets", "snippets"],
+    ["snippets:read", "snippets:read", "snippets:read"],
+    ["another scope beside that", "snippets:read admin", "snippets:read"],
+    // The wider one includes the other, in either order.
+    ["both", "snippets:read snippets", "snippets"],
+    ["both, the other way round", "snippets snippets:read", "snippets"],
+  ])("accepts %s, and says which was asked for", async (_, scope, asked) => {
+    expect(await checkRequest(setup().deps, request({ scope }))).toMatchObject({
       kind: "ok",
+      request: { scope: asked },
     });
+  });
+
+  it("accepts no state", async () => {
+    expect(
+      await checkRequest(setup().deps, request({ state: null })),
+    ).toMatchObject({ kind: "ok", request: { state: null } });
   });
 
   it.each([
@@ -188,7 +205,9 @@ describe("checkRequest", () => {
       { resource: "https://other.example/api/mcp" },
       "invalid_target",
     ],
-    ["only other scopes", { scope: "snippets:read admin" }, "invalid_scope"],
+    ["only other scopes", { scope: "openid admin" }, "invalid_scope"],
+    // Close to a real one isn't one.
+    ["a made-up scope", { scope: "snippets:write" }, "invalid_scope"],
   ])("tells the app about %s", async (_, changes, error) => {
     const checked = await checkRequest(setup().deps, request(changes));
     if (checked.kind !== "send-back") throw new Error(checked.kind);
@@ -219,7 +238,7 @@ describe("checkRequest", () => {
 describe("Allow", () => {
   it("stores a code as its hash and sends the code to the app", async () => {
     const { deps, saved, locks } = setup();
-    const url = await answerRequest(deps, me, request({}), "allow");
+    const url = await answerRequest(deps, me, request({}), ALLOW);
 
     const { code, ...rest } = query(url);
     expect(url.startsWith(`${CALLBACK}?`)).toBe(true);
@@ -246,15 +265,25 @@ describe("Allow", () => {
     ]);
   });
 
-  it("stores only the one scope, whatever else was asked for", async () => {
+  // Every pairing of what the app asked for and what was ticked (docs/adr/0099,
+  // decision 2). The smaller of the two is stored, as a single scope. The
+  // page shows no checkbox for `snippets:read`, so a tick beside it can only
+  // come from a form someone wrote by hand.
+  it.each([
+    ["snippets", true, "snippets"],
+    ["snippets", false, "snippets:read"],
+    ["snippets:read", true, "snippets:read"],
+    ["snippets:read", false, "snippets:read"],
+    ["snippets:read snippets", true, "snippets"],
+    ["snippets:read snippets", false, "snippets:read"],
+    ["admin snippets", true, "snippets"],
+    [null, true, "snippets"],
+    [null, false, "snippets:read"],
+  ])("asked for %s with saving %s, stores %s", async (scope, save, stored) => {
     const { deps, saved } = setup();
-    await answerRequest(
-      deps,
-      me,
-      request({ scope: "admin snippets" }),
-      "allow",
-    );
-    expect(saved[0].data.scope).toBe("snippets");
+    const answer = { allow: true, save };
+    await answerRequest(deps, me, request({ scope }), answer);
+    expect(saved.map((s) => s.data.scope)).toEqual([stored]);
   });
 
   it("keeps a localhost port and the address's own query", async () => {
@@ -263,7 +292,7 @@ describe("Allow", () => {
     });
     const redirect_uri = "http://localhost:3118/callback?from=cli";
     const params = request({ redirect_uri, state: null });
-    const url = await answerRequest(deps, me, params, "allow");
+    const url = await answerRequest(deps, me, params, ALLOW);
 
     expect(url.startsWith("http://localhost:3118/callback?")).toBe(true);
     expect(query(url)).toEqual({
@@ -278,10 +307,10 @@ describe("Allow", () => {
     const { deps, saved } = setup({ connected: CONNECTION_CAP - 1 });
     const params = request({});
 
-    expect(
-      query(await answerRequest(deps, me, params, "allow")),
-    ).toHaveProperty("code");
-    expect(await answerRequest(deps, me, params, "allow")).toBe(
+    expect(query(await answerRequest(deps, me, params, ALLOW))).toHaveProperty(
+      "code",
+    );
+    expect(await answerRequest(deps, me, params, ALLOW)).toBe(
       `/oauth/authorize?${params}`,
     );
     expect(saved).toHaveLength(1);
@@ -291,7 +320,7 @@ describe("Allow", () => {
 describe("Deny", () => {
   it("tells the app and stores nothing, even at the limit", async () => {
     const { deps, saved } = setup({ connected: CONNECTION_CAP });
-    const url = await answerRequest(deps, me, request({}), "deny");
+    const url = await answerRequest(deps, me, request({}), DENY);
 
     expect(query(url)).toEqual({
       error: "access_denied",
@@ -302,7 +331,10 @@ describe("Deny", () => {
   });
 });
 
-describe.each(["allow", "deny"] as const)("%s, checked again", (answer) => {
+describe.each([
+  ["Allow", ALLOW],
+  ["Deny", DENY],
+])("%s, checked again", (_name, answer) => {
   it.each([
     ["signed out", null],
     ["a demo guest", { id: "user-guest", isGuest: true }],

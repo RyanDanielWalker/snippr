@@ -12,7 +12,7 @@ import {
   type AuthorizeRequest,
 } from "@/lib/oauth-authorize";
 import { testClientHost, type ClientRefusal } from "@/lib/oauth-clients";
-import { AUTHORIZE_PATH, oauthServer } from "@/lib/oauth-server";
+import { AUTHORIZE_PATH, oauthServer, scopeMaySave } from "@/lib/oauth-server";
 import { oauthStore } from "@/lib/oauth-store";
 import { loginPath } from "@/lib/return-path";
 
@@ -68,6 +68,7 @@ export default async function AuthorizePage({
 
   const { request } = checked;
   const name = request.client.name;
+  const asksToSave = scopeMaySave(request.scope);
   const connected = await oauthStore.count(session.user.id, new Date());
   if (connected >= CONNECTION_CAP) {
     return (
@@ -92,8 +93,9 @@ export default async function AuthorizePage({
     <Panel title={`Allow ${name} to use your snippets?`}>
       <div className="space-y-3 text-fg-muted">
         <p>
-          It can search your snippets, read them, and save new ones. It
-          can&apos;t edit or delete any. You can disconnect it any time on the{" "}
+          It can search your snippets and read them. It can&apos;t{" "}
+          {asksToSave ? "edit or delete" : "save, edit, or delete"} any. You can
+          disconnect it any time on the{" "}
           <a href="/connect" target="_blank" className={link}>
             Connect page
           </a>{" "}
@@ -101,7 +103,7 @@ export default async function AuthorizePage({
         </p>
         <p>{whereItGoes(request)}</p>
       </div>
-      <ConsentForm request={params.toString()} />
+      <ConsentForm request={params.toString()} offerSave={asksToSave} />
       {session.user.email && (
         <p className="text-sm text-fg-subtle wrap-anywhere">
           Signed in as {session.user.email}

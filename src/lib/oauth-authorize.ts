@@ -10,7 +10,10 @@ import {
 } from "@/lib/oauth-clients";
 import {
   AUTHORIZE_PATH,
+  OAUTH_READ_SCOPE,
   OAUTH_SCOPE,
+  scopeMaySave,
+  type OAuthScope,
   type OAuthServer,
 } from "@/lib/oauth-server";
 import type { OAuthStore } from "@/lib/oauth-store";
@@ -40,6 +43,8 @@ export type AuthorizeRequest = {
   client: TrustedClient;
   redirectUri: string;
   codeChallenge: string;
+  /** What the app asked for, which is the most it can be given. */
+  scope: OAuthScope;
   /** The app's own value, sent back to it untouched. */
   state: string | null;
 };
@@ -105,6 +110,7 @@ export async function checkRequest(
       client: checked.client,
       redirectUri,
       codeChallenge: get("code_challenge")!,
+      scope: askedScope(get("scope"))!,
       state,
     },
   };
@@ -133,10 +139,22 @@ function requestError(
 
   if (get("resource") !== server.resource) return "invalid_target";
 
-  // No scope means the only one there is. Others beside it are ignored,
-  // which OAuth allows: the token endpoint says which scope was given.
-  const scope = get("scope");
-  if (scope && !scope.split(" ").includes(OAUTH_SCOPE)) return "invalid_scope";
+  if (!askedScope(get("scope"))) return "invalid_scope";
+  return null;
+}
+
+/**
+ * Which of Snippr's scopes a request asks for, or null if it names only
+ * others. Asking for both is asking for the wider one, which includes the
+ * other. Scopes Snippr doesn't have are ignored beside one it does, which
+ * OAuth allows: the token endpoint says which scope was given. Naming none
+ * means `snippets`, as it did when that was the only one.
+ */
+function askedScope(scope: string | null): OAuthScope | null {
+  if (!scope) return OAUTH_SCOPE;
+  const names = scope.split(" ");
+  if (names.includes(OAUTH_SCOPE)) return OAUTH_SCOPE;
+  if (names.includes(OAUTH_READ_SCOPE)) return OAUTH_READ_SCOPE;
   return null;
 }
 
@@ -174,6 +192,9 @@ export type AnswerDeps = CheckDeps & {
   now?: () => Date;
 };
 
+/** The button that was pressed, and for Allow, whether saving was ticked. */
+export type ConsentAnswer = { allow: false } | { allow: true; save: boolean };
+
 /**
  * Acts on Allow or Deny, and says where the browser goes next: back to the
  * app, or back to the consent page if the request can't go ahead. The page
@@ -183,7 +204,7 @@ export async function answerRequest(
   deps: AnswerDeps,
   user: ApiUser,
   params: URLSearchParams,
-  answer: "allow" | "deny",
+  answer: ConsentAnswer,
 ): Promise<string> {
   const consentPage = `${AUTHORIZE_PATH}?${params}`;
   if (!user || user.isGuest) return consentPage;
@@ -193,9 +214,16 @@ export async function answerRequest(
   if (checked.kind === "send-back") return checked.url;
 
   const { request } = checked;
-  if (answer === "deny") {
+  if (!answer.allow) {
     return sendBack(deps.server, request, { error: "access_denied" });
   }
+
+  // The smaller of what the app asked for and what you chose. Both have to
+  // say yes to saving, because the form can be written by hand: an app that
+  // asked only to read never gets more, whatever the form says
+  // (docs/adr/0099, "How it fits together").
+  const scope =
+    scopeMaySave(request.scope) && answer.save ? OAUTH_SCOPE : OAUTH_READ_SCOPE;
 
   const code = randomBytes(32).toString("base64url");
   // The count and the insert share one lock, so the count is still true when
@@ -210,7 +238,7 @@ export async function answerRequest(
           userId: user.id,
           clientId: request.client.id,
           clientName: request.client.name,
-          scope: OAUTH_SCOPE,
+          scope,
           code: {
             codeHash: hashToken(code),
             codeChallenge: request.codeChallenge,
