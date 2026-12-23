@@ -208,6 +208,8 @@ describe("checkRequest", () => {
     ["only other scopes", { scope: "openid admin" }, "invalid_scope"],
     // Close to a real one isn't one.
     ["a made-up scope", { scope: "snippets:write" }, "invalid_scope"],
+    // RFC 6749, section 3.3: scopes are case-sensitive.
+    ["a scope in capitals", { scope: "Snippets" }, "invalid_scope"],
   ])("tells the app about %s", async (_, changes, error) => {
     const checked = await checkRequest(setup().deps, request(changes));
     if (checked.kind !== "send-back") throw new Error(checked.kind);

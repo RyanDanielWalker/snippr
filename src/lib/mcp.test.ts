@@ -450,9 +450,14 @@ describe("a connection that can't save", () => {
     expect(client.getInstructions()?.includes("save to it")).toBe(offered);
   });
 
-  it("can still search and read", async () => {
+  // The MCP spec says a broader scope MUST count as the narrower ones in it,
+  // so `snippets` has to do everything `snippets:read` does.
+  it.each([
+    ["snippets:read", "snippr-access_read"],
+    ["snippets, which includes it", "snippr-access_mine"],
+  ])("lets an app holding %s search and read", async (_scope, token) => {
     const { deps } = fakeDeps();
-    const client = await connect(deps, "snippr-access_read");
+    const client = await connect(deps, token);
     const found = await call(client, "search_snippets", { query: "debounce" });
     expect(JSON.parse(text(found))[0].id).toBe("snippet-mine");
     const got = await call(client, "get_snippet", { id: "snippet-mine" });

@@ -259,6 +259,12 @@ async function connect(
   await expect(
     page.getByText("It will send you back to a program on this computer."),
   ).toBeVisible();
+  // What it's asking for: these two in words, and saving as a choice.
+  await expect(
+    page.getByText(
+      "It can search your snippets and read them. It can't edit or delete any.",
+    ),
+  ).toBeVisible();
   // Ticked until someone says otherwise (ADR 0099, decision 2).
   await expect(saveCheckbox(page)).toBeChecked();
   if (!save) {

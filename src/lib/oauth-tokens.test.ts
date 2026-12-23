@@ -226,6 +226,14 @@ describe.each([
     },
   );
 
+  // The same rule the other way round. A refresh may ask for less, and OAuth
+  // lets the server ignore that, as Snippr does, but it has to say so.
+  it("says snippets for a connection that may save, asked for snippets:read", async () => {
+    const res = await send(setup(), request, { scope: "snippets:read" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).scope).toBe("snippets");
+  });
+
   it("makes different tokens every time", async () => {
     const deps = setup();
     const first = await (await send(deps, request)).json();
