@@ -278,7 +278,7 @@ export function mcpServer(
   { maySave }: { maySave: boolean },
 ): McpServer {
   const server = new McpServer(
-    { name: "snippr", version: "1.9.2" },
+    { name: "snippr", version: "1.10.0" },
     { instructions: maySave ? INSTRUCTIONS : READ_ONLY_INSTRUCTIONS },
   );
 
