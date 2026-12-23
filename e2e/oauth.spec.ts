@@ -18,6 +18,9 @@ import { FAKE_APP, startFakeApp } from "./fake-oauth-app";
 // is disconnected. The app's client document is served by a local fake
 // (e2e/fake-oauth-app.ts), which only the test build trusts.
 //
+// The second test unticks saving on the way, and checks the app can't save
+// from then on (ADR 0099).
+//
 // The later tests cover the consent page's other paths, which were only
 // checked by hand when it was built: signing in on the way, Deny, an app
 // Snippr doesn't know, the limit of 20, and a demo guest.
@@ -142,14 +145,37 @@ async function discover(request: APIRequestContext): Promise<Discovered> {
   };
 }
 
-/** A tools/list call to /api/mcp, with a token or without one. */
-function mcp(request: APIRequestContext, token?: string) {
+/** A call to /api/mcp, with a token or without one. Lists the tools unless told otherwise. */
+function mcp(
+  request: APIRequestContext,
+  token?: string,
+  call: { method: string; params?: object } = { method: "tools/list" },
+) {
   return request.post("/api/mcp", {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       Accept: "application/json, text/event-stream",
     },
-    data: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    data: { jsonrpc: "2.0", id: 1, ...call },
+  });
+}
+
+/** The names of the tools /api/mcp offers a token. */
+async function toolNames(request: APIRequestContext, token: string) {
+  const res = await mcp(request, token);
+  expect(res.status()).toBe(200);
+  const body = await res.text();
+  return [...body.matchAll(/"name":"(\w+_snippets?)"/g)].map((m) => m[1]);
+}
+
+/** A save_snippet call, the one thing a read-only app is refused. */
+function saveSnippet(request: APIRequestContext, token: string, title: string) {
+  return mcp(request, token, {
+    method: "tools/call",
+    params: {
+      name: "save_snippet",
+      arguments: { title, code: "const x = 1;", language: "typescript" },
+    },
   });
 }
 
@@ -157,7 +183,10 @@ function mcp(request: APIRequestContext, token?: string) {
  * The address an app sends you to, with a fresh PKCE pair: the challenge
  * goes in the address, and the verifier stays with the app for the trade.
  */
-function consentRequest(found: Discovered, clientId = FAKE_APP.clientId) {
+function consentRequest(
+  found: Pick<Discovered, "authorizationEndpoint" | "resource" | "scope">,
+  clientId = FAKE_APP.clientId,
+) {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const state = randomBytes(8).toString("hex");
@@ -184,7 +213,12 @@ async function press(page: Page, name: "Allow" | "Deny") {
   return new URL(page.url()).searchParams;
 }
 
-type Tokens = { access_token: string; refresh_token: string };
+type Tokens = { access_token: string; refresh_token: string; scope: string };
+
+/** The consent page's choice about saving. */
+function saveCheckbox(page: Page) {
+  return page.getByRole("checkbox", { name: "Let it save new snippets" });
+}
 
 /** The rows under "Connected apps" on the Connect page. */
 function connectedApps(page: Page) {
@@ -203,11 +237,15 @@ function tokenRequest(
   return request.post(found.tokenEndpoint, { form });
 }
 
-/** Allow, then the trade: what an app holds once it has connected. */
+/**
+ * Allow, then the trade: what an app holds once it has connected. `save`
+ * false unticks saving first.
+ */
 async function connect(
   page: Page,
   request: APIRequestContext,
   found: Discovered,
+  { save = true }: { save?: boolean } = {},
 ): Promise<Tokens> {
   const { url, verifier, state } = consentRequest(found);
   await page.goto(url);
@@ -221,6 +259,13 @@ async function connect(
   await expect(
     page.getByText("It will send you back to a program on this computer."),
   ).toBeVisible();
+  // Ticked until someone says otherwise (ADR 0099, decision 2).
+  await expect(saveCheckbox(page)).toBeChecked();
+  if (!save) {
+    // By its words, so the label is checked to be the checkbox's own.
+    await page.getByText("Let it save new snippets").click();
+    await expect(saveCheckbox(page)).not.toBeChecked();
+  }
   const answer = await press(page, "Allow");
   expect(answer.get("state")).toBe(state);
   expect(answer.get("iss")).toBe(found.issuer);
@@ -239,7 +284,7 @@ async function connect(
   expect(tokens).toMatchObject({
     token_type: "Bearer",
     expires_in: 3600,
-    scope: "snippets",
+    scope: save ? "snippets" : "snippets:read",
   });
   return tokens;
 }
@@ -266,7 +311,11 @@ test("an app finds OAuth, connects, refreshes, and is disconnected", async ({
   await signIn(page, await seedUser(), baseURL);
 
   const first = await connect(page, request, found);
-  expect((await mcp(request, first.access_token)).status()).toBe(200);
+  expect(await toolNames(request, first.access_token)).toContain(
+    "save_snippet",
+  );
+  const saved = await saveSnippet(request, first.access_token, "From the app");
+  expect(saved.status()).toBe(200);
 
   // An hour on, the app trades its refresh token for a new pair.
   const refreshed = await refresh(request, found, first.refresh_token);
@@ -280,6 +329,7 @@ test("an app finds OAuth, connects, refreshes, and is disconnected", async ({
   await page.goto("/connect");
   await expect(connectedApps(page)).toHaveCount(1);
   await expect(connectedApps(page)).toContainText(FAKE_APP.name);
+  await expect(connectedApps(page)).toContainText("Can search, read, and save");
   await page
     .getByRole("button", { name: `Disconnect ${FAKE_APP.name}`, exact: true })
     .click();
@@ -296,6 +346,69 @@ test("an app finds OAuth, connects, refreshes, and is disconnected", async ({
   const after = await refresh(request, found, second.refresh_token);
   expect(after.status()).toBe(400);
   expect((await after.json()).error).toBe("invalid_grant");
+
+  // What it saved while it could stays yours.
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("button", { name: "From the app", exact: true }),
+  ).toBeVisible();
+});
+
+// Saving unticked (ADR 0099): the app is told it got less than it asked for,
+// isn't offered the save tool, and is refused if it calls it anyway. A
+// refresh doesn't change that, and the Connect page says it.
+test("an app connected without saving can only search and read", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const found = await discover(request);
+  await signIn(page, await seedUser(), baseURL);
+  const first = await connect(page, request, found, { save: false });
+
+  const refreshed = await refresh(request, found, first.refresh_token);
+  expect(refreshed.status()).toBe(200);
+  const second: Tokens = await refreshed.json();
+  expect(second.scope).toBe("snippets:read");
+
+  for (const { access_token } of [first, second]) {
+    const tools = await toolNames(request, access_token);
+    expect(tools.sort()).toEqual(["get_snippet", "search_snippets"]);
+    const refused = await saveSnippet(request, access_token, "Sneaked in");
+    expect(refused.status()).toBe(403);
+    expect(refused.headers()["www-authenticate"]).toContain(
+      'error="insufficient_scope", scope="snippets"',
+    );
+  }
+
+  await page.goto("/connect");
+  await expect(connectedApps(page)).toHaveCount(1);
+  await expect(connectedApps(page)).toContainText(
+    "Can search and read, not save",
+  );
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("button", { name: "+ New snippet" }),
+  ).toBeVisible();
+  await expect(page.getByText("Sneaked in")).toHaveCount(0);
+});
+
+// Nothing to choose when the app never asked to save, so the page has no
+// checkbox, and says the app can't.
+test("an app that asks only to read gets no checkbox", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const found = await discover(request);
+  await signIn(page, await seedUser(), baseURL);
+  await page.goto(consentRequest({ ...found, scope: "snippets:read" }).url);
+
+  await expect(
+    page.getByText("It can't save, edit, or delete any."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow" })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
 });
 
 // A refresh token works once. If one comes back after it was traded, a copy
