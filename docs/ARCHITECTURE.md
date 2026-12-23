@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-21 (after ADR 0099). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-23 (after ADR 0099). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -392,9 +392,35 @@ The page (`src/app/oauth/authorize/page.tsx`) shows one of four things, checked 
 1. **Not signed in:** it sends you to `/login` and back. A demo guest is told the demo can't connect apps, with a button that leaves the demo and signs in. This comes first so that only a member's visit makes Snippr fetch anything.
 2. **An app or return address that fails `checkClient`:** an error page that says why and shows the client id. It's never a redirect, because the only place to redirect to is the address that just failed.
 3. **20 connected apps already:** it says so, with a link to the Connect page and no Allow ([0095](./adr/0095-cap-connected-apps-at-20-and-refuse-at-the-limit.md)).
-4. **Otherwise, the question:** "Allow Claude Code to use your snippets?", what the app can do, where the answer will go, and which account you're signed in to.
+4. **Otherwise, the question:** "Allow Claude Code to use your snippets?", what the app can do, whether it may save ("Whether it may save", below), where the answer will go, and which account you're signed in to.
 
 If the app is known but the rest of its request is wrong, you don't see a page at all. You go straight back to the app with an error code it can read, like `invalid_target` when `resource` isn't `/api/mcp`. `checkRequest` in `src/lib/oauth-authorize.ts` makes these decisions. A parameter given twice is refused, so that two pieces of code can't each read a different copy.
+
+**Whether it may save.** An app that asked for the scope `snippets` wants to search, read, and save. The page doesn't take that as settled. It says the app can search and read, then shows a checkbox, "Let it save new snippets", which starts ticked ([0099](./adr/0099-close-1-9-2-and-scope-1-10-to-a-read-only-connection.md), decision 2). Untick it and the connection can only search and read. It starts ticked because the app asked to save, saving is half of what it's for, and all it can do with that is add snippets, never edit or delete one. The cost is that someone who doesn't read the page gives the wider access.
+
+The choice is on Snippr's page because the app won't offer one. The `401` that starts all this names `snippets`, and Claude asks for whatever the `401` names. An app that asks only for `snippets:read` gets no checkbox, since there's nothing to choose, and the page says "It can't save, edit, or delete any."
+
+`checkRequest` works out which of the two scopes was asked for:
+
+| The app's `scope` | Read as |
+| --- | --- |
+| `snippets`, alone or beside others | `snippets` |
+| `snippets:read snippets` | `snippets`, since it includes the other |
+| `snippets:read`, alone or beside ones Snippr doesn't have | `snippets:read` |
+| Left out, or empty | `snippets`, as it was when that was the only one |
+| Only ones Snippr doesn't have, like `openid` | Refused: back to the app with `invalid_scope` |
+
+`answerRequest` then stores *the smaller of the two*: what was asked for, or what you chose, whichever gives less.
+
+| Asked for | Saving ticked | Stored |
+| --- | --- | --- |
+| `snippets` | Yes | `snippets` |
+| `snippets` | No | `snippets:read` |
+| `snippets:read` | No checkbox | `snippets:read`, even if a form written by hand says yes |
+
+**A missing checkbox means no.** A browser sends nothing at all for an unticked checkbox, not a "no". So the server can't tell "unticked" from "this form never had the field". It reads both as no saving, which is the safe way to be wrong. The page has no code of its own for the checkbox, so it works the same before JavaScript has loaded.
+
+The app finds out when it trades the code: the answer's `scope` says what it was given. OAuth requires that when it's less than was asked for (RFC 6749, section 3.3). What the scope changes after that is under "What a connection may do", in "MCP server".
 
 **Pressing a button checks everything again.** Allow and Deny are Server Actions (`src/app/actions/answer-oauth-request.ts`). Next.js refuses one that didn't come from our own pages, so another site can't press Allow for you. But the form carries the request back as plain text, which the person sending it can change. So `answerRequest` trusts nothing from the first check and runs it again. If something no longer passes, it sends you back to the page, which explains.
 
@@ -547,7 +573,7 @@ Reading the client document draft before the release found nothing unguarded, bu
 
 **Not tested here, and why.** Three of Anthropic's requirements are about the deployment, not the code. Claude gives discovery and the token endpoint 10 seconds to answer, and a refresh 30. Snippr's token endpoint makes a few indexed queries, but only real traffic shows real times. Requests come from `160.79.104.0/21`, so nothing in front of Vercel may block that range. And snippr.dev needs an IPv4 address, since connectors don't use IPv6 alone. All three are covered by Ryan's check on the roadmap: connecting claude.ai and Claude Code to snippr.dev.
 
-**Not applicable.** Rules about scope hierarchies and `403 insufficient_scope` were listed here when Snippr had one scope. It has two now, and `/api/mcp` sends that `403` ("What a connection may do"), so those rules apply. Moving them into the table above, each with its test, is the next item but one on the roadmap. Rules for OpenID Connect discovery apply to servers that publish that instead of RFC 8414. Rules for Dynamic Client Registration apply to servers with a registration endpoint, and Snippr has none. The proxy rules about storing consent in cookies and `state` values apply to a server that sends you on to another company's sign-in. Rules that bind the client, like sending `resource` or checking `iss`, are the app's to follow. The draft's rules for logos (10.9) bind a server that shows an app's `logo_uri`, and Snippr shows none. Its rules for CIMD services (10.13) bind a server that hands out client ids for other apps, and Snippr doesn't.
+**Not applicable.** Rules about scope hierarchies and `403 insufficient_scope` were listed here when Snippr had one scope. It has two now, and `/api/mcp` sends that `403` ("What a connection may do"), so those rules apply. Moving them into the table above, each with its test, is the next item on the roadmap. Rules for OpenID Connect discovery apply to servers that publish that instead of RFC 8414. Rules for Dynamic Client Registration apply to servers with a registration endpoint, and Snippr has none. The proxy rules about storing consent in cookies and `state` values apply to a server that sends you on to another company's sign-in. Rules that bind the client, like sending `resource` or checking `iss`, are the app's to follow. The draft's rules for logos (10.9) bind a server that shows an app's `logo_uri`, and Snippr shows none. Its rules for CIMD services (10.13) bind a server that hands out client ids for other apps, and Snippr doesn't.
 
 **SHOULDs Snippr doesn't follow:**
 
@@ -816,7 +842,9 @@ The MCP spec says a server MUST answer too little access with a `403`, and SHOUL
 
 **The Connect page says which apps can save.** `oauthStore.list` returns each connection's scope. The page turns it into a yes or no with the same `scopeMaySave`, and passes only that to the browser, so what each scope means is decided in one place. A row then says "Can search, read, and save" or "Can search and read, not save" under its dates ("Connected apps and Disconnect", above). There's no way to change it there. To let an app save, or stop it, you disconnect it and connect it again, which is a new connection anyway ([0094](./adr/0094-one-oauth-connection-per-allow.md)). Token rows don't get the line, because a personal token may always save.
 
-**Nothing creates a `snippets:read` connection yet.** The consent page still stores `snippets` on every Allow. The checkbox that lets you choose comes next on the roadmap. It was built in this order so that no deploy offers read-only before `/api/mcp` can enforce it.
+**You choose on the consent page.** Untick "Let it save new snippets" before pressing Allow and the connection is stored as `snippets:read` ("Whether it may save", under "The consent page"). `/api/mcp` learned to refuse a save before that checkbox was built, so that no deploy offered read-only without enforcing it.
+
+**Tests.** `mcp.test.ts` checks the tool list for each scope, the `403`, and the batch. `oauth-authorize.test.ts` checks every pairing of what was asked for and what was ticked. `oauth-tokens.db.test.ts` refreshes a read-only connection three times on Postgres and checks it still can't save. `e2e/oauth.spec.ts` does the whole thing in a browser: it unticks the box, reads `snippets:read` in the token answer, finds no save tool, gets the `403` before and after a refresh, and finds the line on the Connect page.
 
 ### Discovery
 
@@ -829,7 +857,7 @@ HTTP/1.1 401 Unauthorized
 WWW-Authenticate: Bearer resource_metadata="https://snippr.dev/.well-known/oauth-protected-resource/api/mcp", scope="snippets"
 ```
 
-`WWW-Authenticate` is the header HTTP uses to say how to sign in. `resource_metadata` is where to read more, and `scope` is what to ask for. A request that sent a token that didn't work gets `error="invalid_token"` as well, as RFC 6750 asks. One that sent none gets no error code, since it hasn't done anything wrong yet. `bearerChallenge` in `src/lib/oauth-metadata.ts` writes the header.
+`WWW-Authenticate` is the header HTTP uses to say how to sign in. `resource_metadata` is where to read more, and `scope` is what to ask for. It names only `snippets`, the wider of the two scopes, so that an app asks for everything and you decide about saving on the consent page. Both documents below list the two. A request that sent a token that didn't work gets `error="invalid_token"` as well, as RFC 6750 asks. One that sent none gets no error code, since it hasn't done anything wrong yet. `bearerChallenge` in `src/lib/oauth-metadata.ts` writes the header.
 
 **2. The protected resource metadata** (RFC 9728). A *protected resource* is what a token unlocks, here `/api/mcp`. Its document says who hands out tokens for it:
 
@@ -837,7 +865,7 @@ WWW-Authenticate: Bearer resource_metadata="https://snippr.dev/.well-known/oauth
 {
   "resource": "https://snippr.dev/api/mcp",
   "authorization_servers": ["https://snippr.dev"],
-  "scopes_supported": ["snippets"],
+  "scopes_supported": ["snippets", "snippets:read"],
   "bearer_methods_supported": ["header"],
   "resource_name": "Snippr"
 }
@@ -852,7 +880,7 @@ The address is `/.well-known/oauth-protected-resource` followed by `/api/mcp`, b
   "issuer": "https://snippr.dev",
   "authorization_endpoint": "https://snippr.dev/oauth/authorize",
   "token_endpoint": "https://snippr.dev/api/oauth/token",
-  "scopes_supported": ["snippets"],
+  "scopes_supported": ["snippets", "snippets:read"],
   "response_types_supported": ["code"],
   "grant_types_supported": ["authorization_code", "refresh_token"],
   "code_challenge_methods_supported": ["S256"],
@@ -927,7 +955,7 @@ e2e/
 ├── fake-oauth-app.ts           Not a test: a fake app on port 3102 that serves its client document and the page Allow sends you back to, for oauth.spec.ts
 ├── demo.spec.ts                End-to-end test: demo, open a card from its title button and reach a folder's ⋯ from the keyboard, open and close its menu and delete a folder with the arrow keys, create, search, drag into a folder, move a card with Move from the keyboard and back with the mouse, drag back out through a hidden Unorganized, drag a card onto a hidden Archive row, the edit form's Save clear of a toast on two short laptop windows, Format and Undo format from the keyboard, archive and unarchive a card, the hint on trying to drag an archived card and a click on it still opening the preview, the armed Delete counting a folder's archived snippets in its note and its description, Tab stays in dialogs, prompts wrap and code doesn't, the demo's used-up-AI message, every line of Things to try ticking, and the list staying closed
 ├── ime.spec.ts                 Enter and Escape an IME is using, in both browsers' forms, don't search, save, or close a folder name
-├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, calls /api/mcp, refreshes, and is disconnected; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
+├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, saves through /api/mcp, refreshes, and is disconnected; an app connected without saving, and one that never asked to; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
 ├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open; AI search and ✦ Generate answered by the fake Claude through the real routes
 ├── phone.spec.ts               The dashboard at phone width: no sideways scroll, folder drawer as a dialog (focus in and back, the page inert, Escape in a rename leaves it open, a backdrop tap closes it), Things to try's Move wording, and its tick from Move, deleting the open folder in the drawer leaves the drawer and AI results up, delete from card, preview, and form in one press each, undo one from the toast, the next dialog's buttons sitting above that toast, then restore one from Recently deleted, delete one forever, and empty the rest
 ├── readme-images.ts            Not a test: takes the README's screenshots and GIF (npm run readme-images)
@@ -981,7 +1009,7 @@ src/
 ├── components/
 │   ├── DashboardClient.tsx     Interactive dashboard, DnD context (tested: two server renders give the cards the same ids)
 │   ├── ConnectClient.tsx       The Connect page's token form, new-token panel, and the lists of tokens and connected apps
-│   ├── ConsentForm.tsx        Allow and Deny on the consent page, and a guest's way out of the demo
+│   ├── ConsentForm.tsx        Allow, Deny, and the saving checkbox on the consent page, and a guest's way out of the demo
 │   ├── FolderSidebar.tsx       The Library panel (a drawer on phones): All snippets, Unorganized, Archive, Recently deleted, then folders indented under them; collapses to an icon rail whose rows are still drop targets (tested: when Unorganized and Archive show, including mid-drag, the count's color under a drag, the rail's names and letters, and that only the open row is `aria-current`)
 │   ├── FolderMenu.tsx          A folder's ⋯ button and its Rename and two-step Delete
 │   ├── MoveMenu.tsx            A card's Move button and its list of places, for moving without a drag
@@ -1056,7 +1084,7 @@ src/
 │   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions, and the 403 for a save without the scope (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
-│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; the 20 app limit; the host it names (tested)
+│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; which scope gets stored; the 20 app limit; the host it names (tested)
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses, and the test build's one extra host (tested)
 │   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
 │   ├── oauth-metadata.ts       Discovery: the two metadata documents, the 401's WWW-Authenticate header, and the 403's (tested, also with the SDK's own client)

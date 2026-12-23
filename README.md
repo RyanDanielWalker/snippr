@@ -36,13 +36,13 @@ Accounts hold 50 snippets, and the demo holds 10.
 
 ![The Connect page: a new token, blanked out, with the command for Claude Code and the JSON for Cursor, and Claude Code listed under Connected apps](docs/images/connect.png)
 
-Apps that speak OAuth, like claude.ai and Claude Code, need no token. Add `https://snippr.dev/api/mcp` as a connector, press Allow on Snippr's page, and the app shows up under Connected apps. For the rest, like Cursor, make a token on the Connect page and paste one line into the client. Then ask it for "my debounce snippet" from any project. The server has three tools:
+Apps that speak OAuth, like claude.ai and Claude Code, need no token. Add `https://snippr.dev/api/mcp` as a connector, press Allow on Snippr's page, and the app shows up under Connected apps. Untick "Let it save new snippets" first and it can only search and read. For the rest, like Cursor, make a token on the Connect page and paste one line into the client. Then ask it for "my debounce snippet" from any project. The server has three tools:
 
 | Tool | Does |
 | --- | --- |
 | `search_snippets` | AI search over your whole library |
 | `get_snippet` | One snippet by id |
-| `save_snippet` | Saves a new snippet, with the same limits as the app |
+| `save_snippet` | Saves a new snippet, with the same limits as the app. Not offered to an app you connected without saving |
 
 Tokens are stored as hashes and shown once. Each tool calls the same function as the matching API endpoint, so the ownership checks, the snippet cap, and the AI rate limit apply without a second copy of them.
 
@@ -106,7 +106,7 @@ flowchart LR
 The parts most worth reading, each with the decision record behind it:
 
 - **Every query is scoped to its user.** Each endpoint resolves the user first (`401` without one), checks ownership of every record it touches by id (`403`), and puts `userId` in the `where` clause of every read and write. Three OAuth routes have no signed-in user, on purpose. At the token endpoint, the code or refresh token in the body is the proof, and the user comes from the row it matches. The two discovery documents are public, the same for everyone, and read no one's data ([0093](docs/adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). The rules live in `src/lib`, tested against an in-memory store with two users, and the database side is tested against a real Postgres, so a query that forgets `userId` fails ([0018](docs/adr/0018-route-handler-logic-in-lib-with-a-store.md), [0020](docs/adr/0020-ci-on-github-actions-gating-production-deploys.md)).
-- **The MCP server reuses the API.** It's a route in the same app, signed in with personal access tokens, and stateless, so it runs on Vercel's functions ([0024](docs/adr/0024-remote-mcp-server-with-personal-access-tokens.md)). An app that speaks OAuth can connect without a token: it finds Snippr's consent page from the server's `401`, and you press Allow ([0093](docs/adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)).
+- **The MCP server reuses the API.** It's a route in the same app, signed in with personal access tokens, and stateless, so it runs on Vercel's functions ([0024](docs/adr/0024-remote-mcp-server-with-personal-access-tokens.md)). An app that speaks OAuth can connect without a token: it finds Snippr's consent page from the server's `401`, and you press Allow ([0093](docs/adr/0093-close-1-8-and-scope-1-9-to-oauth-for-mcp-clients.md)). You choose there whether it may save, and the server enforces it: a read-only app isn't offered the save tool, and gets a `403` if it calls it anyway ([0099](docs/adr/0099-close-1-9-2-and-scope-1-10-to-a-read-only-connection.md)).
 - **Claude is called from one module.** Haiku 5.5 for both features, a 15-second timeout, one retry, and a `502` when it fails. Features take that call as an argument, so their tests use a fake Claude. Each user gets 30 calls an hour per feature, counted in Postgres ([0023](docs/adr/0023-one-ai-module-on-claude-haiku.md), [0011](docs/adr/0011-rate-limit-ai-endpoints-in-postgres.md)).
 - **The demo is a real user that expires.** "Try the demo" creates a guest with a seeded library and a 24-hour session, limited to 5 starts an hour per IP. Expired guests are deleted when the next demo starts, so there's no scheduled job ([0012](docs/adr/0012-demo-mode-as-expiring-guest-users.md)).
 - **The demo's AI has a daily budget.** Each guest gets 10 AI calls an hour per feature. On top of that, all guests together share 500 calls a UTC day, and one IP address can use at most 100 of them. That puts the demo's worst case at about $0.50 a day, and a guest who runs into either daily limit is told roughly when the AI is back ([0046](docs/adr/0046-a-shared-daily-ceiling-on-demo-ai-calls.md), [0047](docs/adr/0047-give-each-address-a-share-of-the-demo-ai-ceiling.md)).
