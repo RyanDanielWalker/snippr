@@ -203,6 +203,29 @@ describe.each([
     expect(deps.store.disconnect).not.toHaveBeenCalled();
   });
 
+  // RFC 6749, section 3.3: when the scope given isn't the one asked for, the
+  // answer MUST say so. It comes from the connection, so asking for more in
+  // the body, which OAuth lets a refresh try, changes nothing.
+  it.each([null, "snippets"])(
+    "says snippets:read for a read-only connection, asked for %s",
+    async (scope) => {
+      const readOnly = { ...connection, scope: "snippets:read" };
+      const deps = setup({
+        code: { connection: readOnly },
+        token: {
+          connection: {
+            ...readOnly,
+            lastUsedAt: null,
+            user: { guestExpiresAt: null },
+          },
+        },
+      });
+      const res = await send(deps, request, { scope });
+      expect(res.status).toBe(200);
+      expect((await res.json()).scope).toBe("snippets:read");
+    },
+  );
+
   it("makes different tokens every time", async () => {
     const deps = setup();
     const first = await (await send(deps, request)).json();

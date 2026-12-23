@@ -28,14 +28,14 @@ afterAll(async () => {
 });
 
 /** Presses Allow, with the challenge RFC 7636 gives for VERIFIER. */
-function allow(code: string) {
+function allow(code: string, scope = "snippets") {
   return oauthStore.withConnectLock(userId, (locked) =>
     locked.connect(
       {
         userId,
         clientId: CLIENT_ID,
         clientName: "Claude",
-        scope: "snippets",
+        scope,
         code: {
           codeHash: hashToken(code),
           codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -100,6 +100,16 @@ describe("the token endpoint", () => {
 
     await oauthStore.disconnect(id, userId);
     expect(await signIn(second.body.access_token)).toBeNull();
+  });
+
+  it("keeps a read-only app read-only, however often it refreshes", async () => {
+    await allow("code", "snippets:read");
+    let { body } = await trade("code");
+    for (let i = 0; i < 3; i++) {
+      expect(body.scope).toBe("snippets:read");
+      expect(await signIn(body.access_token)).toMatchObject({ maySave: false });
+      ({ body } = await refresh(body.refresh_token));
+    }
   });
 
   it("ends every token when an old refresh token comes back, and only that app's", async () => {
