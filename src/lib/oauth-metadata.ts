@@ -1,5 +1,6 @@
 import {
   AUTHORIZE_PATH,
+  OAUTH_READ_SCOPE,
   OAUTH_SCOPE,
   RESOURCE_METADATA_PATH,
   TOKEN_PATH,
@@ -38,7 +39,7 @@ export function resourceMetadata(server: OAuthServer) {
     resource: server.resource,
     // Clients use only the first, and there's only one.
     authorization_servers: [server.issuer],
-    scopes_supported: [OAUTH_SCOPE],
+    scopes_supported: [OAUTH_SCOPE, OAUTH_READ_SCOPE],
     // The token goes in the Authorization header, never in the body or the
     // address.
     bearer_methods_supported: ["header"],
@@ -54,7 +55,7 @@ export function authorizationServerMetadata(server: OAuthServer) {
     issuer: server.issuer,
     authorization_endpoint: server.issuer + AUTHORIZE_PATH,
     token_endpoint: server.issuer + TOKEN_PATH,
-    scopes_supported: [OAUTH_SCOPE],
+    scopes_supported: [OAUTH_SCOPE, OAUTH_READ_SCOPE],
     response_types_supported: ["code"],
     grant_types_supported: ["authorization_code", "refresh_token"],
     // Without this, the MCP spec tells clients to stop.
@@ -76,7 +77,9 @@ export function authorizationServerMetadata(server: OAuthServer) {
  * Bearer resource_metadata="https://snippr.dev/.well-known/oauth-protected-resource/api/mcp", scope="snippets"
  * ```
  *
- * `scope` is what the app should ask for. A request that sent a token gets
+ * `scope` is what the app should ask for. It names the wider of the two, so
+ * the choice about saving is made on the consent page and not by the app
+ * (docs/adr/0099, decision 2). A request that sent a token gets
  * `error="invalid_token"` as well, as RFC 6750 asks. One that sent none gets
  * no error code: it hasn't done anything wrong yet.
  */

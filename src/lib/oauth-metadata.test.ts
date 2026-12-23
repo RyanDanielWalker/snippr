@@ -26,7 +26,7 @@ describe("resourceMetadata", () => {
     expect(parsed).toEqual({
       resource: "https://snippr.dev/api/mcp",
       authorization_servers: ["https://snippr.dev"],
-      scopes_supported: ["snippets"],
+      scopes_supported: ["snippets", "snippets:read"],
       bearer_methods_supported: ["header"],
       resource_name: "Snippr",
     });
@@ -50,7 +50,7 @@ describe("authorizationServerMetadata", () => {
       issuer: "https://snippr.dev",
       authorization_endpoint: "https://snippr.dev/oauth/authorize",
       token_endpoint: "https://snippr.dev/api/oauth/token",
-      scopes_supported: ["snippets"],
+      scopes_supported: ["snippets", "snippets:read"],
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
@@ -87,6 +87,8 @@ describe("bearerChallenge", () => {
       new Response(null, { headers: { "WWW-Authenticate": header } }),
     );
 
+  // Only the wider scope, though there are two: the choice about saving is
+  // the user's, on the consent page (docs/adr/0099, decision 2).
   it("points a client with no token at the metadata, with no error", () => {
     const params = read(bearerChallenge(server, { tokenSent: false }));
     expect(params).toEqual({
