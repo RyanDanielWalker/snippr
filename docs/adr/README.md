@@ -133,5 +133,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0099](./0099-close-1-9-2-and-scope-1-10-to-a-read-only-connection.md) | Close 1.9.2 and scope 1.10 to a read-only connection | Accepted; what a read-only app is told about saving superseded by [0100](./0100-tell-a-read-only-app-why-it-cant-save.md) |
 | [0100](./0100-tell-a-read-only-app-why-it-cant-save.md) | Tell a read-only app why it can't save | Accepted; where it's said, and the wording, superseded by [0101](./0101-say-saving-is-off-in-the-search-tools-description.md) |
 | [0101](./0101-say-saving-is-off-in-the-search-tools-description.md) | Say saving is off in the search tool's description | Accepted |
+| [0102](./0102-close-1-10-and-scope-1-11-to-read-only-personal-tokens.md) | Close 1.10 and scope 1.11 to read-only personal tokens | Proposed |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
