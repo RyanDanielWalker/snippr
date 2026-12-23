@@ -22,6 +22,7 @@ import {
 import {
   ACCESS_TOKEN_PREFIX,
   REFRESH_TOKEN_PREFIX,
+  SAVE_CHOICE_LABEL,
   type OAuthServer,
 } from "@/lib/oauth-server";
 import type { OAuthStore } from "@/lib/oauth-store";
@@ -63,9 +64,9 @@ export type McpDeps = SignInDeps & {
 type SignedIn = NonNullable<ApiUser>;
 
 /**
- * What the server tells the model about itself. An app that can't save
- * doesn't hear about saving, the same way it isn't offered the tool
- * (docs/adr/0099, decision 3).
+ * What the server tells the model about itself. An app that can't save hears
+ * why (docs/adr/0100). When it only had a tool missing, Claude took that to
+ * mean Snippr can't save at all, and tried to do it through a browser.
  */
 const INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
 Search it when the user asks for code or a prompt they may have saved before,
@@ -73,7 +74,13 @@ and save to it when they ask to keep something. Every snippet belongs to the use
 
 const READ_ONLY_INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
 Search it when the user asks for code or a prompt they may have saved before.
-Every snippet belongs to the user.`;
+Every snippet belongs to the user.
+
+This app was connected without saving, so it has no tool for that here. The user
+chose this when connecting it. If they ask to save something, say so, and don't
+save it to Snippr some other way unless they ask. To turn saving on, they
+disconnect this app on snippr.dev/connect, connect it again, and leave
+"${SAVE_CHOICE_LABEL}" ticked.`;
 
 /** The one tool a connection without `snippets` may not use. */
 const SAVE_TOOL = "save_snippet";

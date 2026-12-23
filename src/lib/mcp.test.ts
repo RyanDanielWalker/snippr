@@ -450,6 +450,22 @@ describe("a connection that can't save", () => {
     expect(client.getInstructions()?.includes("save to it")).toBe(offered);
   });
 
+  // docs/adr/0100: without this, Claude took the missing tool to mean Snippr
+  // can't save, and looked for another way in.
+  it("tells only a read-only app that saving was turned off, and how to turn it on", async () => {
+    const { deps } = fakeDeps();
+    const told = async (token: string) =>
+      (await connect(deps, token)).getInstructions();
+
+    const readOnly = await told("snippr-access_read");
+    expect(readOnly).toContain("This app was connected without saving");
+    expect(readOnly).toContain("snippr.dev/connect");
+    expect(readOnly).toContain('"Let it save new snippets" ticked');
+    for (const token of ["snippr_mine", "snippr-access_mine"]) {
+      expect(await told(token)).not.toContain("without saving");
+    }
+  });
+
   // The MCP spec says a broader scope MUST count as the narrower ones in it,
   // so `snippets` has to do everything `snippets:read` does.
   it.each([

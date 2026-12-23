@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-23 (after ADR 0099). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-23 (after ADR 0100). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -842,7 +842,9 @@ The scope is stored on the connection, in `OAuthConnection.scope`, when you pres
 
 **Sign-in carries the answer.** `signInWithToken` returns `maySave` with the user. For an app it's `scopeMaySave(connection.scope)`, which is true only for exactly `snippets`. Anything else, including text the code doesn't recognize, is false, so a mistake gives an app less access instead of more. The scope is read from the connection, not the token, so a refreshed token can never hold more than the Allow that made it. A personal token has no scope and may always save (decision 4).
 
-**An app that can't save isn't offered the tool.** `mcpServer` registers `save_snippet` only when `maySave` is true. The text the server gives the model about itself, its *instructions*, drops the line about saving too. So the model never sees a tool it can't use, and doesn't try and fail.
+**An app that can't save isn't offered the tool.** `mcpServer` registers `save_snippet` only when `maySave` is true. So the model never sees a tool it can't use, and doesn't try and fail.
+
+**It's told why instead** ([0100](./adr/0100-tell-a-read-only-app-why-it-cant-save.md)). When an app connects, the server sends it a few sentences about itself, its *instructions*, which the app can give to its model. For a read-only app they say that you connected it without saving, and how to turn saving on. At first they just left saving out. Then Ryan tried it in claude.ai on 2026-12-23. Claude saw no save tool, decided Snippr couldn't save at all, and tried to do it through a browser. A missing tool looks the same as a missing feature unless someone says which it is. This is help, not a lock: a model may not follow it. What stops the save is the missing tool, and the `403` below. The sentence quotes the consent page's checkbox, so both read the label from `SAVE_CHOICE_LABEL` in `src/lib/oauth-server.ts`.
 
 **A save anyway gets a `403`.** An app could still be working from a list of tools it got before it was connected again. So before the MCP library runs, `handleMcpRequest` looks at the body of any request that may not save. If it calls `save_snippet`, the answer is:
 
@@ -865,7 +867,7 @@ The MCP spec says a server MUST answer too little access with a `403`, and SHOUL
 
 **You choose on the consent page.** Untick "Let it save new snippets" before pressing Allow and the connection is stored as `snippets:read` ("Whether it may save", under "The consent page"). `/api/mcp` learned to refuse a save before that checkbox was built, so that no deploy offered read-only without enforcing it.
 
-**Tests.** `mcp.test.ts` checks the tool list for each scope, the `403`, and the batch. `oauth-authorize.test.ts` checks every pairing of what was asked for and what was ticked. `oauth-tokens.db.test.ts` refreshes a read-only connection three times on Postgres and checks it still can't save. `e2e/oauth.spec.ts` does the whole thing in a browser: it unticks the box, reads `snippets:read` in the token answer, finds no save tool, gets the `403` before and after a refresh, and finds the line on the Connect page.
+**Tests.** `mcp.test.ts` checks the tool list and the instructions for each scope, the `403`, and the batch. `oauth-authorize.test.ts` checks every pairing of what was asked for and what was ticked. `oauth-tokens.db.test.ts` refreshes a read-only connection three times on Postgres and checks it still can't save. `e2e/oauth.spec.ts` does the whole thing in a browser: it unticks the box, reads `snippets:read` in the token answer, finds no save tool, gets the `403` before and after a refresh, and finds the line on the Connect page.
 
 ### Discovery
 
@@ -1109,7 +1111,7 @@ src/
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses, and the test build's one extra host (tested)
 │   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
 │   ├── oauth-metadata.ts       Discovery: the two metadata documents, the 401's WWW-Authenticate header, and the 403's (tested, also with the SDK's own client)
-│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, HTTPS outside localhost, its paths, its two scopes and which one may save, and its tokens' prefixes (tested)
+│   ├── oauth-server.ts         The OAuth server's own address from NEXTAUTH_URL, HTTPS outside localhost, its paths, its two scopes and which one may save, the saving checkbox's label, and its tokens' prefixes (tested)
 │   ├── oauth-store.ts          OAuth connections, codes, and tokens: single use, rotation, cleanup, and the lock Allow runs under (tested against Postgres)
 │   ├── oauth-tokens.ts         The token endpoint's rules: PKCE, new pairs, and disconnecting on a second use (tested, also against Postgres)
 │   ├── provider-tokens.ts      Keeps GitHub's and Google's tokens out of the database (tested)

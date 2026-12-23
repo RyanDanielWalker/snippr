@@ -3,6 +3,7 @@
 import { signOut } from "next-auth/react";
 import { useFormStatus } from "react-dom";
 import { allowAction, denyAction } from "@/app/actions/answer-oauth-request";
+import { SAVE_CHOICE_LABEL } from "@/lib/oauth-server";
 import { unavailableButton } from "@/lib/unavailable-button";
 
 const primary =
@@ -43,7 +44,7 @@ export default function ConsentForm({
             defaultChecked
             className="size-5 shrink-0 accent-inverse cursor-pointer"
           />
-          Let it save new snippets
+          {SAVE_CHOICE_LABEL}
         </label>
       )}
       <div className="flex flex-wrap items-center justify-center gap-3">

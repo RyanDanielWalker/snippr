@@ -25,6 +25,13 @@ export function scopeMaySave(scope: string): boolean {
   return scope === OAUTH_SCOPE;
 }
 
+/**
+ * The words beside the consent page's checkbox. Here because the MCP server
+ * quotes them too, to tell a read-only app how saving is turned on
+ * (docs/adr/0100), and the two have to match.
+ */
+export const SAVE_CHOICE_LABEL = "Let it save new snippets";
+
 export const AUTHORIZE_PATH = "/oauth/authorize";
 export const TOKEN_PATH = "/api/oauth/token";
 
