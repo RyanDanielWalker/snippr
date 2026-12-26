@@ -11,7 +11,7 @@ import {
   themeAttribute,
   type Theme,
 } from "../src/lib/theme";
-import { OAUTH_SCOPE } from "../src/lib/oauth-server";
+import { OAUTH_SCOPE, SAVE_CHOICE_LABEL } from "../src/lib/oauth-server";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
 
@@ -196,6 +196,9 @@ test("phone: every theme", async ({ browser }) => {
 // shows a row. The Connect page lists a connection only while it has a
 // refresh token that works (docs/adr/0093), so it gets one. Its hash is made
 // up: nothing ever signs in with it.
+//
+// That connection can save and the token is made read-only, so the picture
+// shows both kinds of access (docs/adr/0102).
 test("connect: a new token and its setup", async ({ browser, baseURL }) => {
   const database = e2eDatabase(process.env);
   if (!database.ok) throw new Error(database.message);
@@ -250,8 +253,10 @@ test("connect: a new token and its setup", async ({ browser, baseURL }) => {
   await page
     .getByLabel("Name it after where it'll live")
     .fill("Cursor on my laptop");
+  await page.getByRole("checkbox", { name: SAVE_CHOICE_LABEL }).uncheck();
   await page.getByRole("button", { name: "Make a token" }).click();
   await expect(page.getByText("Here's your token")).toBeVisible();
+  await expect(page.getByText("Can search and read, not save")).toBeVisible();
 
   // It's a throwaway token in a wiped database, but a picture of one still
   // reads as a leaked secret.
