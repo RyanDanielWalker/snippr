@@ -2,7 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { apiError, unauthorized } from "@/lib/api-errors";
 import type { ApiUser } from "@/lib/auth";
 import { isGuest } from "@/lib/guest";
-import { ACCESS_TOKEN_PREFIX, scopeMaySave } from "@/lib/oauth-server";
+import {
+  ACCESS_TOKEN_PREFIX,
+  OAUTH_READ_SCOPE,
+  OAUTH_SCOPE,
+  scopeMaySave,
+  type OAuthScope,
+} from "@/lib/oauth-server";
 import type { OAuthStore } from "@/lib/oauth-store";
 import { parseBody } from "@/lib/request-body";
 import { createTokenSchema, deleteByIdSchema } from "@/lib/schemas";
@@ -58,6 +64,11 @@ export type TokenStore = {
     userId: string;
     name: string;
     tokenHash: string;
+    /**
+     * Required, though the column has a default: that default may save, so
+     * leaving this out by mistake would give more access, not less.
+     */
+    scope: OAuthScope;
   }): Promise<TokenSummary>;
   /** Only deletes a token the user owns. False means nothing matched. */
   delete(id: string, userId: string): Promise<boolean>;
@@ -223,6 +234,7 @@ export async function createToken(
       userId: user.id,
       name: body.data.name,
       tokenHash: hashToken(token),
+      scope: body.data.save ? OAUTH_SCOPE : OAUTH_READ_SCOPE,
     });
     return Response.json({ ...summary, token });
   });

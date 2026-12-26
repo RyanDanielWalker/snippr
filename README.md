@@ -36,13 +36,13 @@ Accounts hold 50 snippets, and the demo holds 10.
 
 ![The Connect page: a new token, blanked out, with the command for Claude Code and the JSON for Cursor, and Claude Code listed under Connected apps](docs/images/connect.png)
 
-Apps that speak OAuth, like claude.ai and Claude Code, need no token. Add `https://snippr.dev/api/mcp` as a connector, press Allow on Snippr's page, and the app shows up under Connected apps. Untick "Let it save new snippets" first and it can only search and read. For the rest, like Cursor, make a token on the Connect page and paste one line into the client. Then ask it for "my debounce snippet" from any project. The server has three tools:
+Apps that speak OAuth, like claude.ai and Claude Code, need no token. Add `https://snippr.dev/api/mcp` as a connector, press Allow on Snippr's page, and the app shows up under Connected apps. Untick "Let it save new snippets" first and it can only search and read. For the rest, like Cursor, make a token on the Connect page and paste one line into the client. The same checkbox is on that form. Then ask it for "my debounce snippet" from any project. The server has three tools:
 
 | Tool | Does |
 | --- | --- |
 | `search_snippets` | AI search over your whole library |
 | `get_snippet` | One snippet by id |
-| `save_snippet` | Saves a new snippet, with the same limits as the app. Not offered to an app you connected without saving |
+| `save_snippet` | Saves a new snippet, with the same limits as the app. Not offered to an app you connected, or a token you made, without saving |
 
 Tokens are stored as hashes and shown once. Each tool calls the same function as the matching API endpoint, so the ownership checks, the snippet cap, and the AI rate limit apply without a second copy of them.
 

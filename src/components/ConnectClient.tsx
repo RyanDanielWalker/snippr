@@ -14,6 +14,7 @@ import { callApi } from "@/lib/api-client";
 import { unavailableButton } from "@/lib/unavailable-button";
 import { TOKEN_NAME_MAX } from "@/lib/field-limits";
 import { clientSetups, MCP_URL } from "@/lib/mcp-config";
+import { SAVE_CHOICE_LABEL } from "@/lib/oauth-server";
 
 /** A token or a connected app, as its row on the page shows it. */
 type Row = {
@@ -87,9 +88,10 @@ export default function ConnectClient({
         </div>
 
         <p className="text-fg-muted">
-          Claude Code, Cursor, and other MCP clients can search your snippets,
-          read one, and save new ones. Make a token, paste it into the client,
-          and it works as you. Revoke it here when you&apos;re done with it.
+          Claude Code, Cursor, and other MCP clients can search and read your
+          snippets, and save new ones if you let them. Make a token, paste it
+          into the client, and it works as you. Revoke it here when you&apos;re
+          done with it.
         </p>
         {/* Apps that speak OAuth find the consent page from /api/mcp's 401
             (docs/adr/0093), so all they need is the address. */}
@@ -142,6 +144,10 @@ function CreateToken({
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
+  // Ticked to start with, like the consent page: saving is half of what a
+  // token is for, and all it can do is add snippets (docs/adr/0102,
+  // decision 2).
+  const [save, setSave] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
@@ -152,6 +158,7 @@ function CreateToken({
     startSaving(async () => {
       const result = await callApi<{ token: string }>("/api/tokens", "POST", {
         name,
+        save,
       });
       if (!result.ok) {
         setError(result.error);
@@ -176,16 +183,31 @@ function CreateToken({
       <label htmlFor="token-name" className="block text-sm text-fg-muted">
         Name it after where it&apos;ll live
       </label>
-      <div className="flex flex-wrap gap-3">
-        <input
-          ref={focusRef}
-          id="token-name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={TOKEN_NAME_MAX}
-          placeholder="Claude Code on my laptop"
-          className="flex-1 min-w-0 bg-page border border-line rounded-box px-3 py-2 text-sm focus:outline-none focus:border-focus"
-        />
+      <input
+        ref={focusRef}
+        id="token-name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={TOKEN_NAME_MAX}
+        placeholder="Claude Code on my laptop"
+        className="w-full bg-page border border-line rounded-box px-3 py-2 text-sm focus:outline-none focus:border-focus"
+      />
+      {/* The checkbox comes before the button, so someone tabbing through
+          meets the choice before the press that settles it. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label
+          htmlFor="token-save"
+          className="flex items-center gap-2 py-1 text-sm cursor-pointer"
+        >
+          <input
+            type="checkbox"
+            id="token-save"
+            checked={save}
+            onChange={(e) => setSave(e.target.checked)}
+            className="size-4 shrink-0 accent-accent cursor-pointer"
+          />
+          {SAVE_CHOICE_LABEL}
+        </label>
         <button
           type="submit"
           // Keeps focus while it saves, and a second press doesn't send the

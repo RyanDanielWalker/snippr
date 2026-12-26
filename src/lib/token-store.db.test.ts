@@ -40,7 +40,12 @@ describe("tokenStore", () => {
         createdAt: new Date(Date.UTC(2026, 0, 2)),
       },
     });
-    await tokenStore.create({ userId: ben.id, name: "Ben's", tokenHash: "b" });
+    await tokenStore.create({
+      userId: ben.id,
+      name: "Ben's",
+      tokenHash: "b",
+      scope: "snippets",
+    });
 
     const tokens = await tokenStore.list(ana.id);
     expect(tokens.map((t) => t.name)).toEqual(["Older", "Newer"]);
@@ -56,9 +61,24 @@ describe("tokenStore", () => {
   });
 
   it("counts only the user's tokens", async () => {
-    await tokenStore.create({ userId: ana.id, name: "One", tokenHash: "a" });
-    await tokenStore.create({ userId: ben.id, name: "Two", tokenHash: "b1" });
-    await tokenStore.create({ userId: ben.id, name: "Three", tokenHash: "b2" });
+    await tokenStore.create({
+      userId: ana.id,
+      name: "One",
+      tokenHash: "a",
+      scope: "snippets",
+    });
+    await tokenStore.create({
+      userId: ben.id,
+      name: "Two",
+      tokenHash: "b1",
+      scope: "snippets",
+    });
+    await tokenStore.create({
+      userId: ben.id,
+      name: "Three",
+      tokenHash: "b2",
+      scope: "snippets",
+    });
 
     expect(await tokenStore.count(ana.id)).toBe(1);
     expect(await tokenStore.count(ben.id)).toBe(2);
@@ -69,6 +89,7 @@ describe("tokenStore", () => {
       userId: ana.id,
       name: "Laptop",
       tokenHash: "a",
+      scope: "snippets",
     });
     expect(created).not.toHaveProperty("tokenHash");
   });
@@ -78,6 +99,7 @@ describe("tokenStore", () => {
       userId: ben.id,
       name: "Ben's",
       tokenHash: "b",
+      scope: "snippets",
     });
 
     expect(await tokenStore.delete(bens.id, ana.id)).toBe(false);
@@ -92,27 +114,24 @@ describe("tokenStore", () => {
       userId: ben.id,
       name: "Ben's",
       tokenHash: "b",
+      scope: "snippets",
     });
     expect(bens.lastUsedAt).toBeNull();
 
     expect(await tokenStore.findUser("b")).toEqual({
       id: ben.id,
       guestExpiresAt: null,
-      // The column's default, so a token stored without a scope may save
-      // (docs/adr/0102, decision 1).
       token: { id: bens.id, lastUsedAt: null, scope: "snippets" },
     });
     expect(await tokenStore.findUser("nope")).toBeNull();
   });
 
   it("finds the scope a token was stored with", async () => {
-    await prisma.apiToken.create({
-      data: {
-        userId: ana.id,
-        name: "Read-only",
-        tokenHash: "read",
-        scope: "snippets:read",
-      },
+    await tokenStore.create({
+      userId: ana.id,
+      name: "Read-only",
+      tokenHash: "read",
+      scope: "snippets:read",
     });
     expect((await tokenStore.findUser("read"))?.token.scope).toBe(
       "snippets:read",
@@ -134,6 +153,7 @@ describe("tokenStore", () => {
       userId: ben.id,
       name: "Ben's",
       tokenHash: "b",
+      scope: "snippets",
     });
     const at = new Date(Date.UTC(2026, 11, 6, 9, 30));
 
@@ -151,6 +171,7 @@ describe("tokenStore", () => {
       userId: ben.id,
       name: "Ben's",
       tokenHash: "b",
+      scope: "snippets",
     });
     await tokenStore.delete(bens.id, ben.id);
     await expect(
@@ -159,9 +180,19 @@ describe("tokenStore", () => {
   });
 
   it("refuses two tokens with the same hash", async () => {
-    await tokenStore.create({ userId: ana.id, name: "One", tokenHash: "same" });
+    await tokenStore.create({
+      userId: ana.id,
+      name: "One",
+      tokenHash: "same",
+      scope: "snippets",
+    });
     await expect(
-      tokenStore.create({ userId: ben.id, name: "Two", tokenHash: "same" }),
+      tokenStore.create({
+        userId: ben.id,
+        name: "Two",
+        tokenHash: "same",
+        scope: "snippets",
+      }),
     ).rejects.toThrow();
   });
 });
@@ -186,7 +217,7 @@ describe("createToken on the Prisma store", () => {
           user,
           new Request("http://localhost/api/tokens", {
             method: "POST",
-            body: JSON.stringify({ name: `Parallel ${i}` }),
+            body: JSON.stringify({ name: `Parallel ${i}`, save: true }),
           }),
         ),
       ),

@@ -85,7 +85,12 @@ function fakeStore(extra: StoredToken[] = []) {
       return own(userId).length;
     }),
     create: vi.fn(
-      async (data: { userId: string; name: string; tokenHash: string }) => {
+      async (data: {
+        userId: string;
+        name: string;
+        tokenHash: string;
+        scope: string;
+      }) => {
         heldAt.push(held);
         const created = {
           id: `token-new-${nextId++}`,
@@ -357,13 +362,21 @@ describe("signInWithToken, with an OAuth access token", () => {
 
 describe("createToken", () => {
   it("is 401 without a user", async () => {
-    const res = await createToken(fakeStore(), null, request({ name: "x" }));
+    const res = await createToken(
+      fakeStore(),
+      null,
+      request({ name: "x", save: true }),
+    );
     expect(res.status).toBe(401);
   });
 
   it("is 403 for a demo guest, before anything is stored", async () => {
     const store = fakeStore();
-    const res = await createToken(store, guest, request({ name: "x" }));
+    const res = await createToken(
+      store,
+      guest,
+      request({ name: "x", save: true }),
+    );
     expect(res.status).toBe(403);
     expect(store.create).not.toHaveBeenCalled();
   });
@@ -371,7 +384,11 @@ describe("createToken", () => {
   // Two parallel creates at 9 would otherwise both count 9 (docs/adr/0025).
   it("counts and creates while holding the user's lock", async () => {
     const store = fakeStore();
-    const res = await createToken(store, me, request({ name: "Laptop" }));
+    const res = await createToken(
+      store,
+      me,
+      request({ name: "Laptop", save: true }),
+    );
     expect(res.status).toBe(200);
     expect(store.withCreateLock).toHaveBeenCalledWith(
       "user-me",
@@ -381,7 +398,11 @@ describe("createToken", () => {
   });
 
   it("is 400 without a name", async () => {
-    const res = await createToken(fakeStore(), me, request({ name: "  " }));
+    const res = await createToken(
+      fakeStore(),
+      me,
+      request({ name: "  ", save: true }),
+    );
     expect(res.status).toBe(400);
   });
 
@@ -395,7 +416,11 @@ describe("createToken", () => {
       tokenHash: `hash-${i}`,
     }));
     const store = fakeStore(extra);
-    const res = await createToken(store, me, request({ name: "One more" }));
+    const res = await createToken(
+      store,
+      me,
+      request({ name: "One more", save: true }),
+    );
     expect(res.status).toBe(409);
     expect(store.create).not.toHaveBeenCalled();
   });
@@ -405,7 +430,7 @@ describe("createToken", () => {
     const res = await createToken(
       store,
       me,
-      request({ name: "  Claude Code  ", userId: "user-other" }),
+      request({ name: "  Claude Code  ", save: true, userId: "user-other" }),
     );
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -427,6 +452,34 @@ describe("createToken", () => {
       maySave: true,
     });
   });
+
+  // docs/adr/0102, decision 2: what the form's checkbox sent decides what is
+  // stored, and the new token signs in with exactly that.
+  it.each([
+    [true, "snippets"],
+    [false, "snippets:read"],
+  ])("stores save: %s as %s", async (save, scope) => {
+    const store = fakeStore();
+    const res = await createToken(store, me, request({ name: "Cursor", save }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(store.tokens.get(body.id)!.scope).toBe(scope);
+    expect(await signIn(store, `Bearer ${body.token}`)).toMatchObject({
+      maySave: save,
+    });
+  });
+
+  // A page open from before the checkbox existed sends only a name.
+  it.each([[undefined], ["false"], [null], [0]])(
+    "is 400 when save is %j, says to refresh, and stores nothing",
+    async (save) => {
+      const store = fakeStore();
+      const res = await createToken(store, me, request({ name: "x", save }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/Refresh the page/);
+      expect(store.create).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("deleteToken", () => {

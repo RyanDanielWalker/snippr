@@ -279,6 +279,94 @@ test("a token's row says what it can do", async ({ page, baseURL }) => {
   }
 });
 
+// Unticking "Let it save new snippets" makes a token that can't (ADR 0102).
+// Checked the whole way: the form, the row, the tools /api/mcp offers it, and
+// the 403 for a save anyway.
+test("a token made without saving can only search and read", async ({
+  page,
+  baseURL,
+}) => {
+  const sessionToken = await signInMember("ReadOnly");
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+  await page.goto("/connect");
+
+  const name = page.getByLabel("Name it after where it'll live");
+  const save = page.getByRole("checkbox", { name: "Let it save new snippets" });
+  const make = page.getByRole("button", { name: "Make a token" });
+  const access = (tokenName: string) =>
+    page
+      .getByRole("listitem")
+      .filter({ hasText: tokenName })
+      .getByText(/^Can search/);
+
+  // From the keyboard: the choice comes between the name and the button.
+  // Safari's Tab skips checkboxes and buttons unless a setting is on, and
+  // Option-Tab reaches them, as in demo.spec.ts.
+  const tabKey =
+    page.context().browser()?.browserType().name() === "webkit"
+      ? "Alt+Tab"
+      : "Tab";
+  await expect(save).toBeChecked();
+  await name.focus();
+  await page.keyboard.press(tabKey);
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(save).not.toBeChecked();
+  await page.keyboard.press(tabKey);
+  await expect(make).toBeFocused();
+
+  // No name yet, so this fails. The choice has to survive it.
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Give the token a name/)).toBeVisible();
+  await expect(save).not.toBeChecked();
+
+  await name.fill("Cursor");
+  await make.click();
+  const token = await page
+    .locator("pre")
+    .filter({ hasText: /^snippr_\S+$/ })
+    .textContent();
+  await expect(access("Cursor")).toHaveText("Can search and read, not save");
+
+  const mcp = (method: string, params?: object) =>
+    page.request.post("/api/mcp", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, text/event-stream",
+      },
+      data: { jsonrpc: "2.0", id: 1, method, params },
+    });
+  const listed = await (await mcp("tools/list")).json();
+  expect(
+    listed.result.tools.map((tool: { name: string }) => tool.name).sort(),
+  ).toEqual(["get_snippet", "search_snippets"]);
+
+  const refused = await mcp("tools/call", {
+    name: "save_snippet",
+    arguments: { title: "Sneaked in", code: "x", language: "typescript" },
+  });
+  expect(refused.status()).toBe(403);
+  // Not the header that sends someone to the Allow page (decision 3).
+  expect(refused.headers()["www-authenticate"]).toBeUndefined();
+
+  // The next token starts ticked again, whatever the last one was.
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(save).toBeChecked();
+  await name.fill("Laptop");
+  await make.click();
+  await expect(access("Laptop")).toHaveText("Can search, read, and save");
+
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("button", { name: "+ New snippet" }),
+  ).toBeVisible();
+  await expect(page.getByText("Sneaked in")).toHaveCount(0);
+});
+
 // Connected apps sit under the tokens, and Disconnect behaves like Revoke
 // (ADR 0093): two presses, then the row leaves and focus goes to the next
 // app's button, or the heading once none are left. The app's access token

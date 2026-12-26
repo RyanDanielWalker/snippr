@@ -183,4 +183,11 @@ export const createTokenSchema = body({
     `Give the token a name, up to ${n(TOKEN_NAME_MAX)} characters.`,
     "The token name",
   ),
+  // Required, so nothing is guessed about what a token may do. The one person
+  // who sees the message has the Connect page open from before it had the
+  // checkbox, and refreshing fixes that (docs/adr/0102).
+  save: z.boolean({
+    error:
+      "Snippr needs to know if this token can save. Refresh the page and try again.",
+  }),
 });
