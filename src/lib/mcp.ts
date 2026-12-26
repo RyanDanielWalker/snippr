@@ -12,7 +12,6 @@ import {
   type TokenSignIn,
   type TokenStore,
 } from "@/lib/api-tokens";
-import type { ApiUser } from "@/lib/auth";
 import { searchSnippets, type AiSearchDeps } from "@/lib/ai-search";
 import { LANGUAGES } from "@/lib/field-limits";
 import {
@@ -61,32 +60,39 @@ export type McpDeps = SignInDeps & {
   log?: (...args: unknown[]) => void;
 };
 
-type SignedIn = NonNullable<ApiUser>;
-
 /**
- * Why a read-only app has no save tool. It goes in a tool's description
- * because claude.ai doesn't seem to show its model the instructions below
- * (docs/adr/0101). Told nothing, Claude took the missing tool to mean Snippr
- * can't save at all, and tried to do it through a browser.
+ * Why there's no save tool, by what signed in. It goes in a tool's
+ * description because claude.ai doesn't seem to show its model the
+ * instructions below (docs/adr/0101). Told nothing, Claude took the missing
+ * tool to mean Snippr can't save at all, and tried to do it through a browser.
+ *
+ * Two versions because the way to turn saving on differs: a personal token
+ * has nothing to disconnect, and what it may do can't be changed
+ * (docs/adr/0102, decision 4).
  */
-const SAVING_OFF = `This app can't save: the user turned saving off when they connected it. To turn it on, they disconnect this app on snippr.dev/connect, connect it again, and leave "${SAVE_CHOICE_LABEL}" ticked.`;
+const SAVING_OFF: Record<TokenSignIn["kind"], string> = {
+  oauth: `This app can't save: the user turned saving off when they connected it. To turn it on, they disconnect this app on snippr.dev/connect, connect it again, and leave "${SAVE_CHOICE_LABEL}" ticked.`,
+  personal: `This app can't save: the user turned saving off when they made the token it signs in with. To turn it on, they make a new token on snippr.dev/connect, leave "${SAVE_CHOICE_LABEL}" ticked, and put the new token in this app's settings in place of the old one.`,
+};
 
 /** What the server tells the model about itself. Not every app passes it on. */
 const INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
 Search it when the user asks for code or a prompt they may have saved before,
 and save to it when they ask to keep something. Every snippet belongs to the user.`;
 
-const READ_ONLY_INSTRUCTIONS = `Snippr is the user's own library of code snippets and AI prompts.
+const readOnlyInstructions = (
+  kind: TokenSignIn["kind"],
+) => `Snippr is the user's own library of code snippets and AI prompts.
 Search it when the user asks for code or a prompt they may have saved before.
 Every snippet belongs to the user.
 
-${SAVING_OFF} If they ask to save something, say so, and don't save it to
+${SAVING_OFF[kind]} If they ask to save something, say so, and don't save it to
 Snippr some other way unless they ask.`;
 
 const SEARCH_DESCRIPTION =
   "Finds snippets in the user's library that match a description, using Claude. Searches every folder, but not snippets the user archived or deleted. Returns the matches, best first, with their contents.";
 
-/** The one tool a connection without `snippets` may not use. */
+/** The one tool a token or connection without `snippets` may not use. */
 const SAVE_TOOL = "save_snippet";
 
 export async function handleMcpRequest(
@@ -96,15 +102,16 @@ export async function handleMcpRequest(
   const now = (deps.now ?? (() => new Date()))();
   const signIn = await signInWithToken(deps, req, now);
   if (!signIn) return refused(deps, req);
-  const { user, maySave } = signIn;
   recordUseLater(deps, signIn, now);
-  if (!maySave && (await asksToSave(req))) return saveRefused(deps);
+  if (!signIn.maySave && (await asksToSave(req))) {
+    return saveRefused(deps, signIn.kind);
+  }
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  await mcpServer(deps, user, { maySave }).connect(transport);
+  await mcpServer(deps, signIn).connect(transport);
   return transport.handleRequest(req);
 }
 
@@ -160,12 +167,23 @@ async function asksToSave(req: Request): Promise<boolean> {
 }
 
 /**
- * The `403` for an app that tried to save on a connection that can only
- * search and read (docs/adr/0099, decision 3). It shouldn't happen, since
- * the app was never offered the tool, but an app can still be working from
- * a list of tools it got before it was connected again.
+ * The `403` for an app that tried to save with a token or connection that
+ * can only search and read (docs/adr/0099, decision 3). It shouldn't happen,
+ * since the app was never offered the tool, but an app can still be working
+ * from a list of tools it got before its token or connection was replaced.
+ *
+ * A personal token's has no `WWW-Authenticate` header. For an app, that
+ * header is an invitation to ask for more access on the Allow page. Someone
+ * who made a token read-only on purpose would be asked to connect a second
+ * way (docs/adr/0102, decision 3).
  */
-function saveRefused(deps: McpDeps): Response {
+function saveRefused(deps: McpDeps, kind: TokenSignIn["kind"]): Response {
+  if (kind === "personal") {
+    return apiError(
+      403,
+      "This token was made without saving. To save, make a new one on snippr.dev/connect with saving on, and put it in the app's settings in place of this one.",
+    );
+  }
   return apiError(
     403,
     "This app was connected without saving. To let it save, disconnect it on snippr.dev/connect and connect it again with saving on.",
@@ -268,18 +286,17 @@ async function runTool(
 }
 
 /**
- * A fresh server for one request. `maySave` comes from sign-in: without it,
+ * A fresh server for one request, for whoever signed in. Without `maySave`,
  * `save_snippet` isn't registered, so the app is never offered it
- * (docs/adr/0099, decision 3).
+ * (docs/adr/0099, decision 3), and `kind` decides how it's told why.
  */
 export function mcpServer(
   deps: McpDeps,
-  user: SignedIn,
-  { maySave }: { maySave: boolean },
+  { user, kind, maySave }: Pick<TokenSignIn, "user" | "kind" | "maySave">,
 ): McpServer {
   const server = new McpServer(
     { name: "snippr", version: "1.10.0" },
-    { instructions: maySave ? INSTRUCTIONS : READ_ONLY_INSTRUCTIONS },
+    { instructions: maySave ? INSTRUCTIONS : readOnlyInstructions(kind) },
   );
 
   server.registerTool(
@@ -288,7 +305,7 @@ export function mcpServer(
       title: "Search snippets",
       description: maySave
         ? SEARCH_DESCRIPTION
-        : `${SEARCH_DESCRIPTION} ${SAVING_OFF}`,
+        : `${SEARCH_DESCRIPTION} ${SAVING_OFF[kind]}`,
       inputSchema: {
         query: z
           .string()

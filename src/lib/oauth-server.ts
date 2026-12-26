@@ -5,19 +5,19 @@
 
 /**
  * The two scopes (docs/adr/0099, decision 1). `snippets` is everything the
- * MCP tools do, like a personal token, and every connection made in 1.9
- * holds it. `snippets:read` is search and read, without saving. The wider
- * one keeps the name it shipped with, so nothing stored had to change, and
- * it counts as the narrower one too.
+ * MCP tools do, and every connection made in 1.9 holds it. `snippets:read` is
+ * search and read, without saving. The wider one keeps the name it shipped
+ * with, so nothing stored had to change, and it counts as the narrower one
+ * too. Personal tokens store the same two names (docs/adr/0102, decision 1).
  */
 export const OAUTH_SCOPE = "snippets";
 export const OAUTH_READ_SCOPE = "snippets:read";
 export type OAuthScope = typeof OAUTH_SCOPE | typeof OAUTH_READ_SCOPE;
 
 /**
- * Whether a connection holding this stored scope may save new snippets.
- * Only `snippets` may. Anything else, including text this code doesn't
- * recognize, may not, so a mistake gives an app less access instead of more.
+ * Whether a connection or personal token holding this stored scope may save
+ * new snippets. Only `snippets` may. Anything else, including text this code
+ * doesn't recognize, may not, so a mistake gives less access instead of more.
  * The match is exact rather than a search through a space-separated list:
  * Snippr writes the column itself, always as a single scope.
  */

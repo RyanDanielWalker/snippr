@@ -47,13 +47,18 @@ export const tokenStore: TokenStore = {
       select: {
         id: true,
         lastUsedAt: true,
+        scope: true,
         user: { select: { id: true, guestExpiresAt: true } },
       },
     });
     if (!token) return null;
     return {
       ...token.user,
-      token: { id: token.id, lastUsedAt: token.lastUsedAt },
+      token: {
+        id: token.id,
+        lastUsedAt: token.lastUsedAt,
+        scope: token.scope,
+      },
     };
   },
 

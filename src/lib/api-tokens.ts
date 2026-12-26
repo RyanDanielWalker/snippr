@@ -35,13 +35,14 @@ export type TokenSummary = {
 };
 
 /**
- * What the MCP sign-in looks up by a token's hash: whose token it is, and
- * which token, so the request can record its use (docs/adr/0092).
+ * What the MCP sign-in looks up by a token's hash: whose token it is, which
+ * token, so the request can record its use (docs/adr/0092), and what it may
+ * do (docs/adr/0102).
  */
 export type TokenOwner = {
   id: string;
   guestExpiresAt: Date | null;
-  token: { id: string; lastUsedAt: Date | null };
+  token: { id: string; lastUsedAt: Date | null; scope: string };
 };
 
 /** What making a token reads and writes, both under one lock. */
@@ -101,9 +102,9 @@ export type TokenSignIn = {
   kind: "personal" | "oauth";
   used: { id: string; lastUsedAt: Date | null };
   /**
-   * Whether this request may save new snippets (docs/adr/0099). Always for
-   * a personal token, which has no scope (decision 4). For an app, it
-   * depends on the scope its connection was given.
+   * Whether this request may save new snippets. It depends on the scope
+   * stored on the personal token (docs/adr/0102) or on the app's connection
+   * (docs/adr/0099).
    */
   maySave: boolean;
 };
@@ -144,11 +145,12 @@ async function signInPersonal(
   // Guests can't make tokens. Refusing one anyway means a guest's token,
   // however it came to exist, never outlives the guest's 24 hours.
   if (!owner || isGuest(owner)) return null;
+  const { id, lastUsedAt, scope } = owner.token;
   return {
     user: { id: owner.id, isGuest: false },
     kind: "personal",
-    used: owner.token,
-    maySave: true,
+    used: { id, lastUsedAt },
+    maySave: scopeMaySave(scope),
   };
 }
 

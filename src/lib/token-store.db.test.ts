@@ -94,9 +94,35 @@ describe("tokenStore", () => {
     expect(await tokenStore.findUser("b")).toEqual({
       id: ben.id,
       guestExpiresAt: null,
-      token: { id: bens.id, lastUsedAt: null },
+      // The column's default, so a token stored without a scope may save
+      // (docs/adr/0102, decision 1).
+      token: { id: bens.id, lastUsedAt: null, scope: "snippets" },
     });
     expect(await tokenStore.findUser("nope")).toBeNull();
+  });
+
+  it("finds the scope a token was stored with", async () => {
+    await prisma.apiToken.create({
+      data: {
+        userId: ana.id,
+        name: "Read-only",
+        tokenHash: "read",
+        scope: "snippets:read",
+      },
+    });
+    expect((await tokenStore.findUser("read"))?.token.scope).toBe(
+      "snippets:read",
+    );
+  });
+
+  // The migration runs while the old code is still live, and that code's
+  // INSERT doesn't name the column. Written as SQL because Prisma fills in
+  // the default itself, which would hide a missing one in the database.
+  it("gives a token from code that doesn't know the column the default", async () => {
+    await prisma.$executeRaw`
+      INSERT INTO "ApiToken" ("id", "name", "tokenHash", "userId")
+      VALUES ('old-code', 'Old code', 'old', ${ana.id})`;
+    expect((await tokenStore.findUser("old"))?.token.scope).toBe("snippets");
   });
 
   it("records a use only on a token the user owns", async () => {

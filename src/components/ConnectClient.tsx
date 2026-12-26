@@ -25,7 +25,7 @@ type Row = {
   lastUsedAt: string | null;
   /**
    * Whether a connected app may save new snippets (docs/adr/0099). Left out
-   * for a token, which always may, so its row doesn't say.
+   * for a token, whose row doesn't say yet (docs/adr/0102).
    */
   canSave?: boolean;
 };

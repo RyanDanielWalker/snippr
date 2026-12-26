@@ -18,7 +18,12 @@ const me = { id: "user-me", isGuest: false };
 const guest = { id: "user-guest", isGuest: true };
 const at = new Date("2026-10-21T12:00:00.000Z");
 
-type StoredToken = TokenSummary & { userId: string; tokenHash: string };
+type StoredToken = TokenSummary & {
+  userId: string;
+  tokenHash: string;
+  /** Left out for a token that has the column's default. */
+  scope?: string;
+};
 
 // An in-memory stand-in for the database: two users with a token each,
 // and a guest. Real hashes, so signInWithToken is tested end to end.
@@ -100,7 +105,8 @@ function fakeStore(extra: StoredToken[] = []) {
       const token = [...tokens.values()].find((t) => t.tokenHash === tokenHash);
       const user = token && users.get(token.userId);
       if (!token || !user) return null;
-      return { ...user, token: { id: token.id, lastUsedAt: token.lastUsedAt } };
+      const { id, lastUsedAt, scope = "snippets" } = token;
+      return { ...user, token: { id, lastUsedAt, scope } };
     }),
     // Matches on id and userId, like the Prisma store.
     recordUse: vi.fn(async (id: string, userId: string, at: Date) => {
@@ -194,6 +200,32 @@ describe("signInWithToken", () => {
       kind: "personal",
       used: { id: "token-mine", lastUsedAt: null },
       maySave: true,
+    });
+  });
+
+  // docs/adr/0102, decision 1: the same rule as an app's connection, below.
+  it.each([
+    ["snippets:read", false],
+    ["something-new", false],
+    ["", false],
+    ["snippets", true],
+  ])("says a token holding %j may save: %s", async (scope, maySave) => {
+    const store = fakeStore([
+      {
+        id: "token-scoped",
+        name: "Scoped",
+        createdAt: at,
+        lastUsedAt: null,
+        userId: "user-me",
+        tokenHash: hashToken("snippr_scoped"),
+        scope,
+      },
+    ]);
+    expect(await signIn(store, "Bearer snippr_scoped")).toEqual({
+      user: me,
+      kind: "personal",
+      used: { id: "token-scoped", lastUsedAt: null },
+      maySave,
     });
   });
 

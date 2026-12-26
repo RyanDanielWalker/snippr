@@ -46,8 +46,14 @@ const minutesAgo = (minutes: number) =>
 const owner = (
   id: string,
   guestExpiresAt: Date | null,
-  token: TokenOwner["token"],
-): TokenOwner => ({ id, guestExpiresAt, token });
+  {
+    scope = "snippets",
+    ...token
+  }: Partial<TokenOwner["token"]> & {
+    id: string;
+    lastUsedAt: Date | null;
+  },
+): TokenOwner => ({ id, guestExpiresAt, token: { ...token, scope } });
 
 const TOKENS: Record<string, TokenOwner> = {
   [hashToken("snippr_mine")]: owner("user-me", null, {
@@ -65,6 +71,18 @@ const TOKENS: Record<string, TokenOwner> = {
   [hashToken("snippr_guest")]: owner("user-guest", at, {
     id: "token-guest",
     lastUsedAt: null,
+  }),
+  // Made with saving turned off (docs/adr/0102).
+  [hashToken("snippr_read")]: owner("user-me", null, {
+    id: "token-read",
+    lastUsedAt: null,
+    scope: "snippets:read",
+  }),
+  // A scope this code has never heard of.
+  [hashToken("snippr_odd")]: owner("user-me", null, {
+    id: "token-odd",
+    lastUsedAt: null,
+    scope: "snippets:everything",
   }),
 };
 
@@ -425,8 +443,11 @@ describe("recording a token's use", () => {
 
 // docs/adr/0099, decision 3: a connection holding `snippets:read` isn't
 // offered save_snippet, and a call to it anyway is a 403 the app can act on.
-describe("a connection that can't save", () => {
+// A personal token goes by the same scopes, with its own words and no way to
+// ask for more (docs/adr/0102).
+describe("a connection or token that can't save", () => {
   const READ = "Bearer snippr-access_read";
+  const READ_TOKEN = "Bearer snippr_read";
   const fields = { title: "Sleep", code: "sleep(1)", language: "python" };
   const saveCall = (id: number) => ({
     jsonrpc: "2.0",
@@ -436,7 +457,9 @@ describe("a connection that can't save", () => {
   });
 
   it.each([
-    ["a personal token", "snippr_mine", true],
+    ["a personal token holding snippets", "snippr_mine", true],
+    ["a personal token holding snippets:read", "snippr_read", false],
+    ["a personal token holding an unknown scope", "snippr_odd", false],
     ["an app holding snippets", "snippr-access_mine", true],
     ["an app holding snippets:read", "snippr-access_read", false],
   ])("offers saving to %s: %s", async (_who, token, offered) => {
@@ -453,7 +476,9 @@ describe("a connection that can't save", () => {
   // docs/adr/0101: without this, Claude took the missing tool to mean Snippr
   // can't save, and looked for another way in. Checked in both places because
   // claude.ai reads tool descriptions but doesn't seem to read instructions.
-  it("tells only a read-only app that saving was turned off, and how to turn it on", async () => {
+  // The two are told different things, because a token has nothing to
+  // disconnect and an app has no token to replace.
+  it("tells only what can't save that saving was turned off, and how to turn it on", async () => {
     const { deps } = fakeDeps();
     const told = async (token: string) => {
       const client = await connect(deps, token);
@@ -464,8 +489,17 @@ describe("a connection that can't save", () => {
 
     for (const text of await told("snippr-access_read")) {
       expect(text).toContain("the user turned saving off");
-      expect(text).toContain("snippr.dev/connect");
+      expect(text).toContain("disconnect this app on snippr.dev/connect");
       expect(text).toContain('"Let it save new snippets" ticked');
+      expect(text).not.toContain("new token");
+    }
+    for (const token of ["snippr_read", "snippr_odd"]) {
+      for (const text of await told(token)) {
+        expect(text).toContain("the user turned saving off");
+        expect(text).toContain("make a new token on snippr.dev/connect");
+        expect(text).toContain('"Let it save new snippets" ticked');
+        expect(text).not.toContain("disconnect");
+      }
     }
     for (const token of ["snippr_mine", "snippr-access_mine"]) {
       for (const text of await told(token)) {
@@ -478,9 +512,10 @@ describe("a connection that can't save", () => {
   // The MCP spec says a broader scope MUST count as the narrower ones in it,
   // so `snippets` has to do everything `snippets:read` does.
   it.each([
-    ["snippets:read", "snippr-access_read"],
-    ["snippets, which includes it", "snippr-access_mine"],
-  ])("lets an app holding %s search and read", async (_scope, token) => {
+    ["an app holding snippets:read", "snippr-access_read"],
+    ["an app holding snippets, which includes it", "snippr-access_mine"],
+    ["a token holding snippets:read", "snippr_read"],
+  ])("lets %s search and read", async (_scope, token) => {
     const { deps } = fakeDeps();
     const client = await connect(deps, token);
     const found = await call(client, "search_snippets", { query: "debounce" });
@@ -507,34 +542,65 @@ describe("a connection that can't save", () => {
     expect(snippets.has("snippet-new")).toBe(false);
   });
 
+  // docs/adr/0102, decision 3: the header is what sends someone to the Allow
+  // page to ask for more, and they made this token read-only on purpose.
+  it.each(["snippr_read", "snippr_odd"])(
+    "answers a save by the token %s with a 403 that doesn't ask for more, and saves nothing",
+    async (token) => {
+      const { deps, snippets } = fakeDeps();
+      const res = await handleMcpRequest(
+        deps,
+        mcpPost(`Bearer ${token}`, saveCall(1)),
+      );
+
+      expect(res.status).toBe(403);
+      expect(res.headers.has("WWW-Authenticate")).toBe(false);
+      const { error } = await res.json();
+      expect(error).toMatch(/^This token was made without saving/);
+      expect(error).toContain("make a new one on snippr.dev/connect");
+      expect(error).not.toMatch(/disconnect/);
+      expect(deps.snippets.create).not.toHaveBeenCalled();
+      expect(snippets.has("snippet-new")).toBe(false);
+    },
+  );
+
   // An app that listed the tools before it was connected again might still
   // call save_snippet. The SDK's client gets the 403, not a saved snippet.
-  it("refuses a save from the SDK's own client", async () => {
-    const { deps } = fakeDeps();
-    const client = await connect(deps, "snippr-access_read");
-    await expect(call(client, "save_snippet", fields)).rejects.toMatchObject({
-      code: 403,
-      message: expect.stringMatching(/connected without saving/),
-    });
-    expect(deps.snippets.create).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["an app", "snippr-access_read", /connected without saving/],
+    ["a personal token", "snippr_read", /made without saving/],
+  ])(
+    "refuses a save from the SDK's own client, signed in by %s",
+    async (_who, token, message) => {
+      const { deps } = fakeDeps();
+      const client = await connect(deps, token);
+      await expect(call(client, "save_snippet", fields)).rejects.toMatchObject({
+        code: 403,
+        message: expect.stringMatching(message),
+      });
+      expect(deps.snippets.create).not.toHaveBeenCalled();
+    },
+  );
 
-  it("refuses a whole batch with a save in it", async () => {
-    const { deps } = fakeDeps();
-    const search = {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "search_snippets", arguments: { query: "x" } },
-    };
-    const res = await handleMcpRequest(
-      deps,
-      mcpPost(READ, [search, saveCall(2)]),
-    );
-    expect(res.status).toBe(403);
-    expect(deps.search.ask).not.toHaveBeenCalled();
-    expect(deps.snippets.create).not.toHaveBeenCalled();
-  });
+  it.each([READ, READ_TOKEN])(
+    "refuses a whole batch with a save in it, from %s",
+    async (authorization) => {
+      const { deps } = fakeDeps();
+      const search = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "search_snippets", arguments: { query: "x" } },
+      };
+      const res = await handleMcpRequest(
+        deps,
+        mcpPost(authorization, [search, saveCall(2)]),
+      );
+      expect(res.status).toBe(403);
+      expect(deps.search.ask).not.toHaveBeenCalled();
+      expect(deps.snippets.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("still counts as a use of the connection", async () => {
     const { deps, afterWork } = fakeDeps();
