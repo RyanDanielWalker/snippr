@@ -74,6 +74,10 @@ model ApiToken {
   id        String   @id @default(cuid())
   name      String
   tokenHash String   @unique
+  // What it may do, in the same words as OAuthConnection's: `snippets` may
+  // save, and anything else may only search and read. The default is what
+  // every token could do before the column existed. See docs/adr/0102.
+  scope     String   @default("snippets")
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
