@@ -18,7 +18,7 @@ const me = { id: "user-me", isGuest: false };
 const guest = { id: "user-guest", isGuest: true };
 const at = new Date("2026-10-21T12:00:00.000Z");
 
-type StoredToken = TokenSummary & {
+type StoredToken = Omit<TokenSummary, "scope"> & {
   userId: string;
   tokenHash: string;
   /** Left out for a token that has the column's default. */
@@ -65,12 +65,13 @@ function fakeStore(extra: StoredToken[] = []) {
   let nextId = 1;
   const own = (userId: string) =>
     [...tokens.values()].filter((t) => t.userId === userId);
-  const toSummary = ({ id, name, createdAt, lastUsedAt }: StoredToken) => ({
+  const toSummary = ({
     id,
     name,
     createdAt,
     lastUsedAt,
-  });
+    scope = "snippets",
+  }: StoredToken) => ({ id, name, createdAt, lastUsedAt, scope });
   // Whether the lock was held at each count and create, in order.
   let held = false;
   const heldAt: boolean[] = [];

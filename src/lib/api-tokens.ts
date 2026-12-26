@@ -32,6 +32,8 @@ export type TokenSummary = {
   createdAt: Date;
   /** When an MCP request last signed in with it, or null if none has. */
   lastUsedAt: Date | null;
+  /** What it may do. Read it with `scopeMaySave` (docs/adr/0102). */
+  scope: string;
 };
 
 /**

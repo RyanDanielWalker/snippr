@@ -28,27 +28,29 @@ export default async function ConnectPage() {
       <ConnectClient
         isGuest={session.user.isGuest}
         tokens={tokens.map((t) => toRow(t.id, t.name, t))}
-        // The page gets a yes or no, not the scope, so what each scope
-        // means stays in scopeMaySave (docs/adr/0099).
-        connections={connections.map((c) => ({
-          ...toRow(c.id, c.clientName, c),
-          canSave: scopeMaySave(c.scope),
-        }))}
+        connections={connections.map((c) => toRow(c.id, c.clientName, c))}
       />
     </ToastProvider>
   );
 }
 
-// The browser formats both dates in the reader's time zone (CreatedDate).
+// The browser formats both dates in the reader's time zone (CreatedDate). It
+// gets a yes or no, not the scope, so what each scope means stays in
+// scopeMaySave (docs/adr/0099, docs/adr/0102).
 function toRow(
   id: string,
   name: string,
-  { createdAt, lastUsedAt }: { createdAt: Date; lastUsedAt: Date | null },
+  {
+    createdAt,
+    lastUsedAt,
+    scope,
+  }: { createdAt: Date; lastUsedAt: Date | null; scope: string },
 ) {
   return {
     id,
     name,
     createdAt: createdAt.toISOString(),
     lastUsedAt: lastUsedAt?.toISOString() ?? null,
+    canSave: scopeMaySave(scope),
   };
 }

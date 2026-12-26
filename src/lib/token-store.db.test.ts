@@ -36,6 +36,7 @@ describe("tokenStore", () => {
         userId: ana.id,
         name: "Newer",
         tokenHash: "a2",
+        scope: "snippets:read",
         createdAt: new Date(Date.UTC(2026, 0, 2)),
       },
     });
@@ -43,11 +44,14 @@ describe("tokenStore", () => {
 
     const tokens = await tokenStore.list(ana.id);
     expect(tokens.map((t) => t.name)).toEqual(["Older", "Newer"]);
+    // What the Connect page's rows say each one may do (docs/adr/0102).
+    expect(tokens.map((t) => t.scope)).toEqual(["snippets", "snippets:read"]);
     expect(Object.keys(tokens[0]).sort()).toEqual([
       "createdAt",
       "id",
       "lastUsedAt",
       "name",
+      "scope",
     ]);
   });
 

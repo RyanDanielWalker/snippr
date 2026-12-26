@@ -40,7 +40,8 @@ type SeededConnection = {
  */
 async function signInMember(
   name: string,
-  apiTokens: { name: string; createdAt: Date }[] = [],
+  // Leave out a token's scope for the column's default, which may save.
+  apiTokens: { name: string; createdAt: Date; scope?: string }[] = [],
   connections: SeededConnection[] = [],
 ): Promise<string> {
   const database = e2eDatabase(process.env);
@@ -223,11 +224,6 @@ test("a token's line says when it was last used", async ({ page, baseURL }) => {
     .filter({ hasText: "Laptop" })
     .getByText(/^Made /);
   await expect(line).toHaveText(/ · Never used$/);
-  // A token may always save, so only an app's row says what it can do.
-  await expect(
-    page.getByRole("button", { name: "Revoke Laptop", exact: true }),
-  ).toHaveAccessibleDescription(/ · Never used$/);
-  await expect(page.getByText(/^Can search/)).toHaveCount(0);
 
   // Any MCP request counts. This one asks for the tool list.
   const res = await page.request.post("/api/mcp", {
@@ -251,6 +247,36 @@ test("a token's line says when it was last used", async ({ page, baseURL }) => {
       timeout: 1_000,
     });
   }).toPass({ timeout: 10_000 });
+});
+
+// Each token's row says whether it can save (ADR 0102), in the words an app's
+// row uses, and Revoke's description ends with it, after the dates, so a
+// screen reader hears it too.
+test("a token's row says what it can do", async ({ page, baseURL }) => {
+  const createdAt = new Date("2026-12-01T12:00:00Z");
+  const sessionToken = await signInMember("Access", [
+    { name: "Laptop", createdAt },
+    { name: "Cursor", createdAt, scope: OAUTH_READ_SCOPE },
+  ]);
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+  await page.goto("/connect");
+
+  for (const [name, access] of [
+    ["Laptop", "Can search, read, and save"],
+    ["Cursor", "Can search and read, not save"],
+  ]) {
+    const row = page.getByRole("listitem").filter({ hasText: name });
+    await expect(row.getByText(/^Can search/)).toHaveText(access);
+    await expect(
+      page.getByRole("button", { name: `Revoke ${name}`, exact: true }),
+    ).toHaveAccessibleDescription(
+      new RegExp(`^Made Dec \\d, 2026 · Never used ${access}$`),
+    );
+  }
 });
 
 // Connected apps sit under the tokens, and Disconnect behaves like Revoke

@@ -15,6 +15,7 @@ const summary = {
   name: true,
   createdAt: true,
   lastUsedAt: true,
+  scope: true,
 } as const;
 
 function tokenCreateStore(db: Prisma.TransactionClient): TokenCreateStore {
