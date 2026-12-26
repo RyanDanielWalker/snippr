@@ -295,7 +295,7 @@ export function mcpServer(
   { user, kind, maySave }: Pick<TokenSignIn, "user" | "kind" | "maySave">,
 ): McpServer {
   const server = new McpServer(
-    { name: "snippr", version: "1.10.0" },
+    { name: "snippr", version: "1.11.0" },
     { instructions: maySave ? INSTRUCTIONS : readOnlyInstructions(kind) },
   );
 
