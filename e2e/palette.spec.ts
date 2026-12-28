@@ -290,7 +290,7 @@ test("Generate writes a description through the real route", async ({
   await expect(card).toContainText(FAKE_DESCRIPTION);
 });
 
-test("the description box is read-only while Generate runs", async ({
+test("the description box and Save wait while Generate runs", async ({
   page,
   baseURL,
 }) => {
@@ -303,7 +303,18 @@ test("the description box is read-only while Generate runs", async ({
   });
   const generate = form.getByRole("button", { name: "✦ Generate" });
   const writing = form.getByRole("button", { name: "Writing..." });
+  const save = form.getByRole("button", { name: "Save changes" });
+  // Places the caret itself: on a Mac, the End key doesn't move it in a
+  // one-line box.
+  async function typeAtEnd(text: string) {
+    await description.focus();
+    await description.evaluate((box: HTMLInputElement) =>
+      box.setSelectionRange(box.value.length, box.value.length),
+    );
+    await page.keyboard.type(text);
+  }
   await description.fill("Mine");
+  await expect(save).toBeEnabled();
 
   // The fake Claude answers at once, so each answer is held back here until
   // the test has typed.
@@ -324,12 +335,18 @@ test("the description box is read-only while Generate runs", async ({
   await page.keyboard.type(" and more");
   await expect(description).toHaveValue("Mine");
 
+  // Save waits too: it closes the form, which would drop the answer. Forced,
+  // because Playwright won't click a button marked aria-disabled.
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  await save.click({ force: true });
+  await expect(save).toHaveText("Save changes");
+
   // A failure leaves what was there, and hands the box back.
   answer();
   await expect(form.getByRole("alert")).toHaveText("Claude is out.");
+  await expect(save).toBeEnabled();
   await expect(description).toHaveValue("Mine");
-  await description.press("End");
-  await page.keyboard.type(" again");
+  await typeAtEnd(" again");
   await expect(description).toHaveValue("Mine again");
 
   // So does an answer, once it has replaced what was there on the press.
@@ -342,7 +359,9 @@ test("the description box is read-only while Generate runs", async ({
   await expect(description).toHaveValue("Mine again");
   answer();
   await expect(description).toHaveValue(FAKE_DESCRIPTION);
-  await description.press("End");
-  await page.keyboard.type(" Mine now.");
+  await typeAtEnd(" Mine now.");
   await expect(description).toHaveValue(`${FAKE_DESCRIPTION} Mine now.`);
+  await save.click();
+  await expect(form).toBeHidden();
+  await expect(card).toContainText(`${FAKE_DESCRIPTION} Mine now.`);
 });

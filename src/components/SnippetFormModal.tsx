@@ -61,8 +61,10 @@ export default function SnippetFormModal({
   // Two reasons Save can't be pressed. Nothing to save is `disabled`. Busy
   // is only `aria-disabled`, so the button keeps focus while it saves
   // (docs/adr/0082); handleSubmit checks canSave, so a press does nothing.
+  // Generate counts as busy because saving closes the form, which would drop
+  // the description you asked for.
   const nothingToSave = !hasRequired(form) || !dirty;
-  const busy = saving || del.deleting || formatting;
+  const busy = saving || del.deleting || formatting || generating;
   const canSave = !nothingToSave && !busy;
   const formatOff = unavailableReason(form.language);
   const heading = editing ? "Edit snippet" : "New snippet";
