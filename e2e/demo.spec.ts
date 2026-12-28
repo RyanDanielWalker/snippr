@@ -83,6 +83,13 @@ test("a demo visitor can save, find, and file a snippet", async ({ page }) => {
   // A mouse drags, so this line says so (phone.spec.ts checks the other).
   await expect(tryList.getByText(/^Drag a card onto a folder/)).toBeVisible();
   await expect(tryList.getByText(/^Move a snippet to a folder/)).toBeHidden();
+  // In a narrow window the folders are behind a button, so a mouse has
+  // nowhere to drop a card, and the line says Move.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 600, height: wide.height });
+  await expect(tryList.getByText(/^Drag a card onto a folder/)).toBeHidden();
+  await expect(tryList.getByText(/^Move a snippet to a folder/)).toBeVisible();
+  await page.setViewportSize(wide);
 
   // A card opens from the keyboard through its title button, which says so
   // instead of dnd-kit's "press the space bar" to pick it up. The card itself

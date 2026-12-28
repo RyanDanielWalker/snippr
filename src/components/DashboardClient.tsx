@@ -15,6 +15,7 @@ import {
 } from "@dnd-kit/core";
 import SnippetCard from "@/components/SnippetCard";
 import SnippetFormModal from "@/components/SnippetFormModal";
+import ScreenWords from "@/components/ScreenWords";
 import EmptyTrashButton from "@/components/EmptyTrashButton";
 import FolderSidebar from "@/components/FolderSidebar";
 import { Wordmark } from "@/components/LogoMark";
@@ -45,7 +46,7 @@ import { emptyState } from "@/lib/empty-state";
 import { matchesKeyword } from "@/lib/keyword-search";
 import { pickByIds, resultsHeading } from "@/lib/ai-results";
 import { latestOnly } from "@/lib/latest-only";
-import { sidebarCookie } from "@/lib/sidebar";
+import { SIDEBAR_FITS, sidebarCookie } from "@/lib/sidebar";
 import { setClosed } from "@/lib/things-to-try";
 import { archivedCountsByFolder } from "@/lib/folder-delete";
 import { dragAnnouncements, dropAction } from "@/lib/card-drop";
@@ -183,7 +184,7 @@ export default function DashboardClient({
     }
     // Past md the sidebar is back in the page. Close the drawer rather than
     // leave it floating over the desktop layout, say after rotating a tablet.
-    const wide = window.matchMedia("(min-width: 48rem)");
+    const wide = window.matchMedia(SIDEBAR_FITS);
     function handleWide() {
       if (wide.matches) setFoldersOpen(false);
     }
@@ -798,7 +799,15 @@ export default function DashboardClient({
                   >
                     {empty.title}
                   </p>
-                  {empty.hint && <p className="text-sm mt-2">{empty.hint}</p>}
+                  {empty.hint && (
+                    <p className="text-sm mt-2">
+                      {empty.swap ? (
+                        <ScreenWords {...empty.swap}>{empty.hint}</ScreenWords>
+                      ) : (
+                        empty.hint
+                      )}
+                    </p>
+                  )}
                   {empty.offerNewSnippet && (
                     <button
                       onClick={() => setShowModal(true)}

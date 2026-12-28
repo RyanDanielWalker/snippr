@@ -2,6 +2,7 @@
 
 import { createContext, use, useSyncExternalStore } from "react";
 import Link from "next/link";
+import ScreenWords from "@/components/ScreenWords";
 import {
   TRY_COOKIE,
   allDone,
@@ -144,15 +145,16 @@ export default function ThingsToTry({
       </div>
       <ul className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
         <Line done={done("drag")}>
-          {/* Touch screens can't drag a card (DashboardClient's sensors), so
-              they get the other way to move one (docs/adr/0073). */}
-          <span className="pointer-coarse:hidden">
+          {/* A touch screen can't drag a card (DashboardClient's sensors), and
+              a narrow window has no sidebar to drop it on, so they get the
+              other way to move one (docs/adr/0073). */}
+          <ScreenWords
+            needs="drag"
+            otherwise="Move a snippet to a folder: press Move on its card and pick one."
+          >
             Drag a card onto a folder in the sidebar. Nothing on it says it
             moves, but it does.
-          </span>
-          <span className="hidden pointer-coarse:inline">
-            Move a snippet to a folder: press Move on its card and pick one.
-          </span>
+          </ScreenWords>
         </Line>
         <Line done={done("search")}>
           Turn on ✦&nbsp;AI search, describe what you want, and press Enter.

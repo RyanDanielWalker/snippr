@@ -29,9 +29,18 @@ export type EmptyStateInput = {
   canCreate: boolean;
 };
 
+/**
+ * What a screen needs for some words to be true. `sidebar`: it's beside the
+ * cards, not a drawer behind the Folders button. `drag`: a card can be
+ * dragged onto a folder.
+ */
+export type ScreenNeed = "sidebar" | "drag";
+
 export type EmptyState = {
   title: string;
   hint?: string;
+  /** What to say instead of `hint` on a screen without what it needs. */
+  swap?: { needs: ScreenNeed; otherwise: string };
   tone: "empty" | "error";
   /** Show a "New snippet" button right there. */
   offerNewSnippet: boolean;
@@ -53,9 +62,11 @@ export function emptyState({
     title: string,
     hint?: string,
     offerNewSnippet = false,
+    swap?: EmptyState["swap"],
   ): EmptyState => ({
     title,
     hint,
+    swap,
     tone: "empty",
     offerNewSnippet,
   });
@@ -81,6 +92,10 @@ export function emptyState({
         "Everything's archived or deleted.",
         `Open Archive or Recently deleted in the sidebar to bring a snippet back.${kept}`,
         canCreate,
+        {
+          needs: "sidebar",
+          otherwise: `Open Folders, then Archive or Recently deleted, to bring a snippet back.${kept}`,
+        },
       );
     }
     if (archivedCount > 0) {
@@ -88,6 +103,10 @@ export function emptyState({
         "Everything's archived.",
         "Open Archive in the sidebar to bring a snippet back.",
         canCreate,
+        {
+          needs: "sidebar",
+          otherwise: "Open Folders, then Archive, to bring a snippet back.",
+        },
       );
     }
     if (deletedCount > 0) {
@@ -95,6 +114,10 @@ export function emptyState({
         "Everything's deleted.",
         `Open Recently deleted in the sidebar to bring a snippet back.${kept}`,
         canCreate,
+        {
+          needs: "sidebar",
+          otherwise: `Open Folders, then Recently deleted, to bring a snippet back.${kept}`,
+        },
       );
     }
     return empty(
@@ -136,8 +159,16 @@ export function emptyState({
           "This folder is empty.",
           "Drag a snippet here, or make one while the folder is open.",
           true,
+          {
+            needs: "drag",
+            otherwise:
+              "Press Move on a snippet's card to put it here, or make one while the folder is open.",
+          },
         )
-      : empty("This folder is empty.", "Drag a snippet here.");
+      : empty("This folder is empty.", "Drag a snippet here.", false, {
+          needs: "drag",
+          otherwise: "Press Move on a snippet's card to put it here.",
+        });
   }
 
   // With snippets in the library, "all" always has something to show, and the

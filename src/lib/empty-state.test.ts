@@ -81,6 +81,48 @@ describe("emptyState", () => {
     expect(full.hint).toBe("Drag a snippet here.");
   });
 
+  // Below 768px the sidebar is behind a button called Folders, and by touch
+  // a card can't be dragged. ScreenWords shows `otherwise` there.
+  it("has words for a phone wherever it names the sidebar or a drag", () => {
+    const otherwise = (over: Partial<EmptyStateInput>) =>
+      emptyState(input(over)).swap;
+    expect(otherwise({ librarySize: 0, archivedCount: 1 })).toEqual({
+      needs: "sidebar",
+      otherwise: "Open Folders, then Archive, to bring a snippet back.",
+    });
+    expect(otherwise({ librarySize: 0, deletedCount: 1 })).toEqual({
+      needs: "sidebar",
+      otherwise:
+        "Open Folders, then Recently deleted, to bring a snippet back. Deleted snippets are kept for 30 days.",
+    });
+    expect(
+      otherwise({
+        librarySize: 0,
+        archivedCount: 1,
+        deletedCount: 1,
+        isGuest: true,
+      }),
+    ).toEqual({
+      needs: "sidebar",
+      otherwise:
+        "Open Folders, then Archive or Recently deleted, to bring a snippet back.",
+    });
+    expect(otherwise({ view: "folder" })).toEqual({
+      needs: "drag",
+      otherwise:
+        "Press Move on a snippet's card to put it here, or make one while the folder is open.",
+    });
+    expect(otherwise({ view: "folder", canCreate: false })).toEqual({
+      needs: "drag",
+      otherwise: "Press Move on a snippet's card to put it here.",
+    });
+  });
+
+  it("has no second wording where the first is true on every screen", () => {
+    expect(emptyState(input({ librarySize: 0 })).swap).toBeUndefined();
+    expect(emptyState(input({ search: "zzz" })).swap).toBeUndefined();
+  });
+
   it("says everything is archived instead of calling the library empty", () => {
     const state = emptyState(input({ librarySize: 0, archivedCount: 3 }));
     expect(state.title).toBe("Everything's archived.");

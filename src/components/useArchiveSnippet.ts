@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toaster";
 import { callApi } from "@/lib/api-client";
+import { SIDEBAR_FITS } from "@/lib/sidebar";
 
 /**
  * Archive or unarchive a snippet, shared by the card and the preview
@@ -43,7 +44,10 @@ export function useArchiveSnippet(
         toast(
           archived
             ? "Back in your library."
-            : "Archived. It's under Archive in the sidebar.",
+            : // Asked now, not with CSS: a toast is a plain string.
+              window.matchMedia(SIDEBAR_FITS).matches
+              ? "Archived. It's under Archive in the sidebar."
+              : "Archived. It's under Archive in Folders.",
         );
         router.refresh();
       });

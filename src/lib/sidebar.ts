@@ -1,4 +1,11 @@
 /**
+ * The media query for a window wide enough to have the sidebar beside the
+ * cards. Below it the sidebar is a drawer behind the Folders button. The
+ * same width as Tailwind's `md`, which the classes use.
+ */
+export const SIDEBAR_FITS = "(min-width: 48rem)";
+
+/**
  * The cookie that remembers a collapsed sidebar on the dashboard. Like the
  * theme's (src/lib/theme.ts, docs/adr/0029): the dashboard page reads it on
  * the server, so the sidebar is drawn collapsed from the first frame instead
