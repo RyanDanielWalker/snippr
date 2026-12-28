@@ -639,7 +639,25 @@ What happens to a deleted snippet:
 | Nothing | Something | "Everything's deleted." |
 | Something | Something | "Everything's archived or deleted." |
 
-The line below it names the sidebar row to open, and only a row that's there, since Archive and Recently deleted hide at zero. The two that mention deleted snippets also say they're kept for 30 days, from `TRASH_DAYS`, because those are the ones with a deadline. A demo guest doesn't get that sentence: the whole demo is deleted after 24 hours, and the banner on the same page says so. All four offer a New snippet button while there's room. Until 1.9.2 only the archive was checked. So deleting your last snippet said "Your library is empty. Start with the code you keep rewriting.", as if you'd never saved anything.
+The line below it names the sidebar row to open, and only a row that's there, since Archive and Recently deleted hide at zero. The two that mention deleted snippets also say they're kept for 30 days, from `TRASH_DAYS`, because those are the ones with a deadline. A demo guest doesn't get that sentence: the whole demo is deleted after 24 hours, and the banner on the same page says so. All four offer a New snippet button while there's room. On a phone the line says "Open Folders" instead of naming the sidebar (next). Until 1.9.2 only the archive was checked. So deleting your last snippet said "Your library is empty. Start with the code you keep rewriting.", as if you'd never saved anything.
+
+**Words that depend on the screen.** Some of those lines are only true on some screens. Below 768px there's no sidebar beside the cards, only a button called Folders. And a card can't be dragged by touch, or in a narrow window, where the folders are behind that button and there's nowhere to drop it. So a line that names either one comes in two versions:
+
+| Where | With room for the sidebar | Without |
+| --- | --- | --- |
+| Everything's archived | "Open Archive in the sidebar to bring a snippet back." | "Open Folders, then Archive, to bring a snippet back." |
+| The toast after archiving | "Archived. It's under Archive in the sidebar." | "Archived. It's under Archive in Folders." |
+
+| Where | Where a card can be dragged | Where it can't |
+| --- | --- | --- |
+| An empty folder | "Drag a snippet here, or make one while the folder is open." | "Press Move on a snippet's card to put it here, or make one while the folder is open." |
+| Things to try, first line | "Drag a card onto a folder in the sidebar." | "Move a snippet to a folder: press Move on its card and pick one." |
+
+They're two questions, not one. A large tablet has the sidebar but can't drag, so it reads "Open Archive in the sidebar" and "Press Move on a snippet's card".
+
+`ScreenWords` (`src/components/ScreenWords.tsx`) shows the right one. It puts both in the page and hides one with CSS, using a *media query*: a condition about the screen, like "at least 768px wide". Tailwind writes them as prefixes, so `max-md:hidden` hides something below 768px and `pointer-coarse:hidden` hides it when the main pointer is a finger. The other way was to ask in JavaScript and draw only one. But the server doesn't know how wide the screen is, so a phone would see the wrong words first and then watch them change. The hidden one is `display: none`, which a screen reader skips too. `emptyState` stays a plain function that knows nothing about screens: it returns the usual `hint`, and `swap` with what the hint needs (`sidebar` or `drag`) and what to say otherwise.
+
+The toast does ask in JavaScript (`window.matchMedia` in `useArchiveSnippet`). It's made by a click, long after the first frame, and a toast's message is a plain string. `SIDEBAR_FITS` in `src/lib/sidebar.ts` holds the width it asks about, and the dashboard uses the same one to close the drawer when a window grows. One wording for every screen, like "It's under Archive", was also possible, but on a phone it wouldn't say where Archive is.
 
 The countdown on each card ("Gone in 12 days", `goneIn`) is worked out from a time the page passes to `DashboardClient` as `now`. If each render read its own clock, the server's HTML and the browser's first render could disagree around a day boundary, and React would complain that the markup didn't match (see "hydrates" above). A demo guest's cards have no countdown, for the same reason the empty dashboard doesn't give them 30 days: `goneIn` takes `isGuest` and returns `null`. Until 1.9.2 a guest read "Gone in 30 days" under a banner that said 24 hours. Counting down to the end of the demo instead was the other choice. But the banner already gives that deadline, and every card would repeat it.
 
@@ -692,7 +710,7 @@ A guest's dashboard also shows "Things to try" under the banner ([0049](./adr/00
 - **The browser writes it.** `markTried` in `src/components/ThingsToTry.tsx` reads the cookie, adds the line, writes it back, and tells the list to redraw. The parts of the dashboard reach it through `TryProvider`, a React context the page wraps around everything for a guest only, so a member's actions never write the cookie.
 - **A new demo starts it fresh.** `startDemoAction` deletes it, and it expires after 24 hours, like the guest.
 
-On a touch screen the first line says to move a snippet with the card's Move button instead, since cards can't be dragged there. Both wordings are in the HTML, and Tailwind's `pointer-coarse:` variant shows one.
+On a touch screen or in a narrow window, the first line says to move a snippet with the card's Move button instead, since a card can't be dragged to a folder there ("Words that depend on the screen", under "Recently deleted").
 
 ## AI features
 
@@ -1023,6 +1041,7 @@ e2e/
 ├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open; AI search and ✦ Generate answered by the fake Claude through the real routes; the description box and Save waiting until Generate is done
 ├── phone.spec.ts               The dashboard at phone width: no sideways scroll, folder drawer as a dialog (focus in and back, the page inert, Escape in a rename leaves it open, a backdrop tap closes it), Things to try's Move wording, and its tick from Move, deleting the open folder in the drawer leaves the drawer and AI results up, delete from card, preview, and form in one press each, undo one from the toast, the next dialog's buttons sitting above that toast, then restore one from Recently deleted, delete one forever, and empty the rest
 ├── readme-images.ts            Not a test: takes the README's screenshots and GIF (npm run readme-images)
+├── screen-words.spec.ts        A member archives their only snippet and opens an empty folder with a mouse, on a phone, and on a wide touch screen: the words name the sidebar or Folders, and Drag or Move, to match
 ├── theme.spec.ts               The themes at phone width: 8-bit survives a reload, Light and Synthwave recolor code, nothing scrolls sideways, and a member's header fits in every theme
 └── toast-focus.spec.ts         A member dismisses toasts from the keyboard: focus goes to the next toast's ✕, then back where it was, also after Undo
 eslint.config.mjs               Next's lint rules, plus the one that makes busy buttons use unavailableButton (ADR 0083)
@@ -1080,6 +1099,7 @@ src/
 │   ├── useConfirmPress.ts      Press twice to confirm, for a folder's Delete, Delete forever, Empty, Revoke, and Disconnect (rules in lib/confirm-press.ts)
 │   ├── useDragHint.ts          The toast when someone tries to drag an archived or deleted card: follows a mouse press past DRAG_DISTANCE, once per press, and swallows the click that ends it (rules in lib/drag-hint.ts)
 │   ├── useDisclosureMenu.ts    A button that opens a list: focus, arrow keys, Escape, click outside, and clicks inside that don't move focus (Safari); for Move, Theme, and a folder's ⋯
+│   ├── ScreenWords.tsx         Two versions of a line, one for screens with the sidebar or dragging and one for those without, picked by CSS
 │   ├── SnippetCard.tsx         Draggable card with edit, move, copy, archive, and delete; in Recently deleted, restore, copy, and delete forever; a click or its title button opens the preview, whose open state the dashboard keeps; an archived or deleted card doesn't drag and says why when someone tries (tested: a deleted card's countdown for a member, and none for a guest)
 │   ├── CommandPalette.tsx      The ⌘K palette: a combobox dialog whose arrow keys move a highlight while focus stays in the text box
 │   ├── ShortcutsDialog.tsx     The list of keyboard shortcuts, opened with ? or from the palette
@@ -1128,7 +1148,7 @@ src/
 │   ├── dialog-focus.ts         focusDialog: focus in and back to an opener still on the page; inertOutside, which spares live regions and a `data-backdrop` (tested)
 │   ├── email-case.ts           Lowercases emails in the NextAuth adapter (tested)
 │   ├── email-verification.ts   Provider email verification (tested)
-│   ├── empty-state.ts          What the dashboard says when there are no cards to show (tested)
+│   ├── empty-state.ts          What the dashboard says when there are no cards to show, with a second wording where the first needs a sidebar or a drag (tested)
 │   ├── field-limits.ts         Field limits and the language list, shared with the UI
 │   ├── focus-after-removal.ts  Which item gets focus when the focused control leaves the page: the one that took its place (tested)
 │   ├── folder-cap.ts           Folder cap: 50 per member, 10 per guest (tested)
@@ -1173,7 +1193,7 @@ src/
 │   ├── shiki-synthwave.ts      Which bundled Shiki theme synthwave uses, and its code background (tested: AA as Shiki loads it)
 │   ├── tags.ts                 uniqueTags: a snippet's tags without repeats, for the schema and for drawing them (tested)
 │   ├── theme.ts                The theme list, their names, and the cookie (tested)
-│   ├── sidebar.ts              The collapsed sidebar's cookie, read by the dashboard page (tested)
+│   ├── sidebar.ts              The collapsed sidebar's cookie, read by the dashboard page (tested), and SIDEBAR_FITS, the width at which the sidebar sits beside the cards
 │   ├── shortcuts.ts            Which key press is which shortcut, when typing or a dialog blocks it, and ⌘ or Ctrl (tested)
 │   ├── things-to-try.ts        The demo checklist's items and its cookie: read, tick, close, write (tested)
 │   ├── theme-tokens.ts         The default theme's colors for the generated images (tested: match globals.css, WCAG AA in every theme, no palette classes)
