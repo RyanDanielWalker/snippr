@@ -289,3 +289,60 @@ test("Generate writes a description through the real route", async ({
   await expect(form).toBeHidden();
   await expect(card).toContainText(FAKE_DESCRIPTION);
 });
+
+test("the description box is read-only while Generate runs", async ({
+  page,
+  baseURL,
+}) => {
+  await signIn(page, baseURL);
+  const card = page.getByRole("article", { name: "Debounce", exact: true });
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Edit snippet" });
+  const description = form.getByRole("textbox", {
+    name: "Description (optional)",
+  });
+  const generate = form.getByRole("button", { name: "✦ Generate" });
+  const writing = form.getByRole("button", { name: "Writing..." });
+  await description.fill("Mine");
+
+  // The fake Claude answers at once, so each answer is held back here until
+  // the test has typed.
+  let answer = () => {};
+  let held = new Promise<void>((resolve) => (answer = resolve));
+  let fail = true;
+  await page.route("**/api/snippets/describe", async (route) => {
+    await held;
+    if (fail)
+      await route.fulfill({ status: 502, json: { error: "Claude is out." } });
+    else await route.continue();
+  });
+
+  // Typed with the keyboard, not fill(), which waits for a box it can edit.
+  await generate.click();
+  await expect(writing).toBeVisible();
+  await description.click();
+  await page.keyboard.type(" and more");
+  await expect(description).toHaveValue("Mine");
+
+  // A failure leaves what was there, and hands the box back.
+  answer();
+  await expect(form.getByRole("alert")).toHaveText("Claude is out.");
+  await expect(description).toHaveValue("Mine");
+  await description.press("End");
+  await page.keyboard.type(" again");
+  await expect(description).toHaveValue("Mine again");
+
+  // So does an answer, once it has replaced what was there on the press.
+  fail = false;
+  held = new Promise<void>((resolve) => (answer = resolve));
+  await generate.click();
+  await expect(writing).toBeVisible();
+  await description.click();
+  await page.keyboard.type(" and more");
+  await expect(description).toHaveValue("Mine again");
+  answer();
+  await expect(description).toHaveValue(FAKE_DESCRIPTION);
+  await description.press("End");
+  await page.keyboard.type(" Mine now.");
+  await expect(description).toHaveValue(`${FAKE_DESCRIPTION} Mine now.`);
+});

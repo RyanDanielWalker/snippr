@@ -115,6 +115,9 @@ export default function SnippetFormModal({
     });
   }
 
+  // The description box is read-only until the answer is in, like the code
+  // box during Format, so the answer can't replace something you typed while
+  // you waited.
   async function handleGenerateDescription() {
     if (!form.code || generating) return;
     // Ticked when it's asked, like AI search in DashboardClient.
@@ -340,6 +343,7 @@ export default function SnippetFormModal({
                   placeholder="Or let Claude write one"
                   maxLength={SNIPPET_LIMITS.description}
                   value={form.description}
+                  readOnly={generating}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, description: e.target.value }))
                   }
