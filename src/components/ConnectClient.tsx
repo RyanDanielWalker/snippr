@@ -204,6 +204,12 @@ function CreateToken({
             id="token-save"
             checked={save}
             onChange={(e) => setSave(e.target.checked)}
+            // Enter would make the token from here. Ignored, as on the
+            // consent page. Not with its hidden button (ConsentForm.tsx),
+            // which would stop Enter in the name field too.
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
             className="size-4 shrink-0 accent-accent cursor-pointer"
           />
           {SAVE_CHOICE_LABEL}

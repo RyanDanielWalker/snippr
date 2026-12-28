@@ -367,6 +367,41 @@ test("a token made without saving can only search and read", async ({
   await expect(page.getByText("Sneaked in")).toHaveCount(0);
 });
 
+// Enter on the saving checkbox does nothing, as on the consent page. In the
+// name field it still makes the token. The name changes in between, so a
+// token made by the first Enter would show up as "Too soon".
+test("Enter makes a token from the name field, not from the checkbox", async ({
+  page,
+  baseURL,
+}) => {
+  const sessionToken = await signInMember("EnterKey");
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+  await page.goto("/connect");
+
+  const name = page.getByLabel("Name it after where it'll live");
+  const save = page.getByRole("checkbox", { name: "Let it save new snippets" });
+  await name.fill("Too soon");
+  await save.focus();
+  await page.keyboard.press("Enter");
+  await expect(save).toBeChecked();
+  await page.keyboard.press("Space");
+  await expect(save).not.toBeChecked();
+
+  await name.fill("Laptop");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Copy token", exact: true }),
+  ).toBeFocused();
+  const tokens = page.getByRole("listitem");
+  await expect(tokens).toHaveCount(1);
+  await expect(tokens).toContainText("Laptop");
+  await expect(tokens).toContainText("Can search and read, not save");
+});
+
 // Connected apps sit under the tokens, and Disconnect behaves like Revoke
 // (ADR 0093): two presses, then the row leaves and focus goes to the next
 // app's button, or the heading once none are left. The app's access token
