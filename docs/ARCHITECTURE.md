@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-26 (after ADR 0103). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-28 (after ADR 0103). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -420,6 +420,15 @@ The choice is on Snippr's page because the app won't offer one. The `401` that s
 | `snippets:read` | No checkbox | `snippets:read`, even if a form written by hand says yes |
 
 **A missing checkbox means no.** A browser sends nothing at all for an unticked checkbox, not a "no". So the server can't tell "unticked" from "this form never had the field". It reads both as no saving, which is the safe way to be wrong. The page has no code of its own for the checkbox, so it works the same before JavaScript has loaded.
+
+**Enter on the checkbox does nothing.** Space is the key that ticks a checkbox. Enter in one sends the form, as if you had pressed the form's first submit button. Browsers call that the form's *default button*. Here it was Deny, so pressing Enter on "Let it save new snippets" told the app no, and you had to start again from the app. Putting Allow first would be worse, since Enter would then give access.
+
+So `ConsentForm` puts a hidden button before the others: `<button type="submit" formMethod="dialog" hidden />`. `formMethod="dialog"` means "close the dialog this form is in". This form isn't in one, so the browser does nothing. Two other ways were weighed:
+
+- **A hidden button that's `disabled`.** The HTML standard says Enter does nothing when the default button is disabled, and Safari's engine and Firefox follow it. Chrome skips the disabled button and presses the next one, which is Deny.
+- **Ignoring the key in JavaScript.** It works, but only once the page's JavaScript has loaded, and the rest of this form doesn't need any.
+
+The token form on the Connect page does use JavaScript for this ("What a token or connection may do", in "MCP server"). `e2e/oauth.spec.ts` presses Enter here with JavaScript on and off.
 
 The app finds out when it trades the code: the answer's `scope` says what it was given. OAuth requires that when it's less than was asked for (RFC 6749, section 3.3). What the scope changes after that is under "What a connection may do", in "MCP server".
 
@@ -845,6 +854,8 @@ An app's scope is stored on its connection, in `OAuthConnection.scope`, when you
 
 **For a token, you choose as you make it** ([0102](./adr/0102-close-1-10-and-scope-1-11-to-read-only-personal-tokens.md), decision 2). The form on the Connect page has the consent page's checkbox, "Let it save new snippets", and it starts ticked there too. It sits between the name and the button, so someone moving through the form with Tab meets the choice before the press that settles it. If the request fails, say because the name was empty, the box stays as you left it. The next token starts ticked again.
 
+Enter on this checkbox does nothing, as on the consent page. Enter in the name field still makes the token, which is what people expect from a form with one text field. The consent page's hidden button would stop both, because it changes what Enter does anywhere in the form. So the checkbox ignores the key itself, with an `onKeyDown` in `src/components/ConnectClient.tsx`. That needs JavaScript, but so does making a token at all.
+
 The page sends the choice as `save`, true or false, and `createToken` (`src/lib/api-tokens.ts`) stores `snippets` or `snippets:read`. For example, `{"name":"Cursor","save":false}` makes a token that can search and read. Two things keep a slip from giving more access than you chose:
 
 - **A request without `save` gets a `400`** and makes nothing (`createTokenSchema` in `src/lib/schemas.ts`). The consent page reads a missing choice as "no", because a browser sends nothing at all for an unticked box in a plain form. This request is JSON, which can say `false`, so there's no need to guess. The one person who'd see the message had the page open from before the checkbox existed, so it tells them to refresh.
@@ -998,13 +1009,13 @@ docker-compose.yml              Local Postgres for development and tests
 docs/images/                    The README's screenshots and GIF, made by e2e/readme-images.ts
 docs/releases/                  Release notes, one file per GitHub Release (v1.1.md), published with gh release create
 e2e/
-├── connect.spec.ts             A member makes and revokes tokens from the keyboard, and focus follows each swap and removal; a token's date follows the reader's time zone; a token's row says whether it can save; a token made with saving unticked gets two tools and a 403; two connected apps disconnected from the keyboard, and their tokens refused
+├── connect.spec.ts             A member makes and revokes tokens from the keyboard, and focus follows each swap and removal; a token's date follows the reader's time zone; a token's row says whether it can save; a token made with saving unticked gets two tools and a 403; Enter makes a token from the name field and not from the checkbox; two connected apps disconnected from the keyboard, and their tokens refused
 ├── demo-starts.ts              Not a test: clearDemoStarts, which each test that starts a demo calls first so a retry isn't refused by the demo limit (ADR 0090)
 ├── fake-claude.ts              Not a test: a copy of the fake Claude's description, for the specs that check it, since they can't import the fake
 ├── fake-oauth-app.ts           Not a test: a fake app on port 3102 that serves its client document and the page Allow sends you back to, for oauth.spec.ts
 ├── demo.spec.ts                End-to-end test: demo, open a card from its title button and reach a folder's ⋯ from the keyboard, open and close its menu and delete a folder with the arrow keys, create, search, drag into a folder, move a card with Move from the keyboard and back with the mouse, drag back out through a hidden Unorganized, drag a card onto a hidden Archive row, the edit form's Save clear of a toast on two short laptop windows, Format and Undo format from the keyboard, archive and unarchive a card, the hint on trying to drag an archived card and a click on it still opening the preview, the armed Delete counting a folder's archived snippets in its note and its description, Tab stays in dialogs, prompts wrap and code doesn't, the demo's used-up-AI message, every line of Things to try ticking, and the list staying closed
 ├── ime.spec.ts                 Enter and Escape an IME is using, in both browsers' forms, don't search, save, or close a folder name
-├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, saves through /api/mcp, refreshes, and is disconnected; an app connected without saving, and one that never asked to; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
+├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, saves through /api/mcp, refreshes, and is disconnected; an app connected without saving, and one that never asked to; Enter on the saving checkbox answers nothing, with JavaScript on and off; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
 ├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open; AI search and ✦ Generate answered by the fake Claude through the real routes
 ├── phone.spec.ts               The dashboard at phone width: no sideways scroll, folder drawer as a dialog (focus in and back, the page inert, Escape in a rename leaves it open, a backdrop tap closes it), Things to try's Move wording, and its tick from Move, deleting the open folder in the drawer leaves the drawer and AI results up, delete from card, preview, and form in one press each, undo one from the toast, the next dialog's buttons sitting above that toast, then restore one from Recently deleted, delete one forever, and empty the rest
 ├── readme-images.ts            Not a test: takes the README's screenshots and GIF (npm run readme-images)
