@@ -29,6 +29,13 @@ export default function ConsentForm({
 }) {
   return (
     <form className="space-y-6">
+      {/* Enter in the checkbox presses the form's first submit button, which
+          would be Deny. So this one comes first, and pressing it does nothing:
+          "dialog" means close the dialog around the form, and there isn't one.
+          It works before JavaScript has loaded. `disabled` wouldn't do,
+          because Chrome skips a disabled button and presses Deny. Allow first
+          would be worse: Enter would give access. */}
+      {offerSave && <button type="submit" formMethod="dialog" hidden />}
       <input type="hidden" name="request" value={request} />
       {offerSave && (
         <label

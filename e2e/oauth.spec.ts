@@ -399,6 +399,42 @@ test("an app connected without saving can only search and read", async ({
   await expect(page.getByText("Sneaked in")).toHaveCount(0);
 });
 
+// Enter in a checkbox submits its form with the form's first submit button,
+// which was Deny, so the app was told no. Now it does nothing. Without
+// JavaScript too, since the page works before it has loaded.
+for (const javaScriptEnabled of [true, false]) {
+  test(`Enter on the saving checkbox answers nothing, JavaScript ${javaScriptEnabled ? "on" : "off"}`, async ({
+    browser,
+    request,
+    baseURL,
+  }) => {
+    const found = await discover(request);
+    const context = await browser.newContext({ javaScriptEnabled });
+    const page = await context.newPage();
+    await signIn(page, await seedUser(), baseURL);
+    await page.goto(consentRequest(found).url);
+
+    // Each answer is one POST, so a second one means Enter sent one too.
+    let answers = 0;
+    page.on("request", (sent) => {
+      if (sent.method() === "POST") answers += 1;
+    });
+
+    await saveCheckbox(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(saveCheckbox(page)).toBeChecked();
+    // Space is the key that ticks and unticks, and still does.
+    await page.keyboard.press("Space");
+    await expect(saveCheckbox(page)).not.toBeChecked();
+
+    const answer = await press(page, "Allow");
+    expect(answer.get("error")).toBeNull();
+    expect(answer.get("code")).toBeTruthy();
+    expect(answers).toBe(1);
+    await context.close();
+  });
+}
+
 // Nothing to choose when the app never asked to save, so the page has no
 // checkbox, and says the app can't.
 test("an app that asks only to read gets no checkbox", async ({
