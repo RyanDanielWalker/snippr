@@ -430,7 +430,7 @@ So `ConsentForm` puts a hidden button before the others: `<button type="submit" 
 
 The token form on the Connect page does use JavaScript for this ("What a token or connection may do", in "MCP server"). `e2e/oauth.spec.ts` presses Enter here with JavaScript on and off.
 
-The app finds out when it trades the code: the answer's `scope` says what it was given. OAuth requires that when it's less than was asked for (RFC 6749, section 3.3). What the scope changes after that is under "What a connection may do", in "MCP server".
+The app finds out when it trades the code: the answer's `scope` says what it was given. OAuth requires that when it's less than was asked for (RFC 6749, section 3.3). What the scope changes after that is under "What a token or connection may do", in "MCP server".
 
 **Pressing a button checks everything again.** Allow and Deny are Server Actions (`src/app/actions/answer-oauth-request.ts`). Next.js refuses one that didn't come from our own pages, so another site can't press Allow for you. But the form carries the request back as plain text, which the person sending it can change. So `answerRequest` trusts nothing from the first check and runs it again. If something no longer passes, it sends you back to the page, which explains.
 
