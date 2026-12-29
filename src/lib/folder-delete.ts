@@ -2,8 +2,11 @@
  * What the folder menu says before and after a folder is deleted. Deleting a
  * folder never deletes its snippets. Active ones move to Unorganized.
  * Archived ones stay archived but lose the folder, so unarchiving one puts it
- * in Unorganized (docs/adr/0056). The confirmation names both, so the number
- * it gives is every snippet the delete touches.
+ * in Unorganized (docs/adr/0056). The confirmation counts both.
+ *
+ * Snippets in Recently deleted lose the folder too, and the confirmation
+ * leaves them out on purpose: they're already out of sight, and one that's
+ * restored just comes back without a folder (docs/adr/0067).
  */
 export function folderDeleteText(
   activeCount: number,

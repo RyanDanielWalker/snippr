@@ -115,9 +115,10 @@ const ROW_IDLE = "text-fg-muted hover:text-fg hover:bg-surface-raised";
 const ROW_SELECTED = "bg-accent-soft text-fg font-medium";
 const HEADING = "font-title text-xs text-fg-subtle uppercase tracking-wider";
 
-// Everything on a row's right edge (counts, the folder's ⋯, the heading's
-// < and +) sits in this one column, so they line up down the sidebar. Rows
-// and headings both have px-3, so the column lands in the same place.
+// Everything on a row's right edge (counts, a folder's ⋯, and the headings'
+// buttons: the panel icon or ✕, and +) sits in this one column, so they line
+// up down the sidebar. Rows and headings both have px-3, so the column lands
+// in the same place.
 const RIGHT_COLUMN = "w-6 shrink-0 flex items-center justify-center";
 const COUNT = `${RIGHT_COLUMN} text-xs tabular-nums`;
 // Bordered at rest, so it reads as something to click before the pointer
@@ -224,7 +225,7 @@ type Props = {
   onSelectFolder: (id: string | null) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
-  /** Shown as the phone drawer, where the chevron closes it instead. */
+  /** Shown as the phone drawer: the collapse button is a ✕, and closes it. */
   drawer?: boolean;
 };
 
