@@ -40,11 +40,20 @@ const document = {
   token_endpoint_auth_method: "none",
 };
 
+/**
+ * How many of the next reads of the document fail, for a test where Snippr
+ * can't look the app up just now. Infinity fails until it's set back to 0.
+ */
+export const fakeAppState = { failures: 0 };
+
 /** Starts the server. Close it when the spec is done. */
 export async function startFakeApp(): Promise<Server> {
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", origin).pathname;
-    if (path === "/client.json") {
+    if (path === "/client.json" && fakeAppState.failures > 0) {
+      fakeAppState.failures -= 1;
+      res.writeHead(503).end();
+    } else if (path === "/client.json") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(document));
     } else if (path === "/callback") {

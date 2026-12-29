@@ -5,6 +5,7 @@ import {
   CONNECTION_CAP,
   answerRequest,
   checkRequest,
+  readConsentParams,
   returnHost,
   type ConsentAnswer,
 } from "./oauth-authorize";
@@ -79,6 +80,7 @@ function setup({ connected = 0, redirectUris = [CALLBACK] } = {}) {
 }
 
 const ALLOW: ConsentAnswer = { allow: true, save: true };
+const ALLOW_WITHOUT_SAVING: ConsentAnswer = { allow: true, save: false };
 const DENY: ConsentAnswer = { allow: false };
 
 const query = (url: string) => Object.fromEntries(new URL(url).searchParams);
@@ -374,6 +376,81 @@ describe.each([
       "/oauth/authorize?",
     );
   });
+});
+
+describe("Allow with saving unticked, when it can't go ahead", () => {
+  /** What the page makes of the address it was sent back to. */
+  const readBack = (path: string) => {
+    const url = new URL(path, server.issuer);
+    expect(url.pathname).toBe("/oauth/authorize");
+    const { request, saveTicked } = readConsentParams(url.searchParams);
+    return { request: request.toString(), saveTicked };
+  };
+
+  const cases: [string, () => ReturnType<typeof setup>, typeof me | null][] = [
+    ["signed out", () => setup(), null],
+    ["at the limit", () => setup({ connected: CONNECTION_CAP }), me],
+    [
+      "the app can't be looked up",
+      () => {
+        const made = setup();
+        made.fetch.mockRejectedValue(new TypeError("fetch failed"));
+        return made;
+      },
+      me,
+    ],
+  ];
+
+  it.each(cases)("stays unticked: %s", async (_, make, user) => {
+    const { deps, saved } = make();
+    const params = request({});
+    const path = await answerRequest(deps, user, params, ALLOW_WITHOUT_SAVING);
+    // The app's request comes back as it was, without Snippr's note in it.
+    expect(readBack(path)).toEqual({
+      request: params.toString(),
+      saveTicked: false,
+    });
+    expect(saved).toEqual([]);
+  });
+
+  it.each(cases)("stays ticked if it was: %s", async (_, make, user) => {
+    const params = request({});
+    const path = await answerRequest(make().deps, user, params, ALLOW);
+    expect(path).toBe(`/oauth/authorize?${params}`);
+    expect(readBack(path).saveTicked).toBe(true);
+  });
+
+  it("follows the last answer, not a note left in the form", async () => {
+    const params = request({});
+    params.append("snippr_save", "no");
+    const path = await answerRequest(setup().deps, null, params, ALLOW);
+    expect(readBack(path)).toEqual({
+      request: request({}).toString(),
+      saveTicked: true,
+    });
+  });
+
+  it("never sends the note to the app", async () => {
+    const params = request({});
+    params.append("snippr_save", "no");
+    for (const answer of [ALLOW, ALLOW_WITHOUT_SAVING, DENY]) {
+      const url = await answerRequest(setup().deps, me, params, answer);
+      expect(url.startsWith(`${CALLBACK}?`)).toBe(true);
+      expect(url).not.toContain("snippr_save");
+    }
+  });
+});
+
+describe("readConsentParams", () => {
+  it.each(["yes", "", "true", "NO"])(
+    "starts ticked, as usual, when the note says %j",
+    (value) => {
+      const params = new URLSearchParams({ ...good, snippr_save: value });
+      const read = readConsentParams(params);
+      expect(read.saveTicked).toBe(true);
+      expect(read.request.toString()).toBe(request({}).toString());
+    },
+  );
 });
 
 // MCP authorization spec, "Localhost Redirect URI Risks": the consent page

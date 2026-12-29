@@ -9,7 +9,7 @@ import {
 } from "@playwright/test";
 import { hashSessionToken } from "../src/lib/session-tokens";
 import { e2eDatabase } from "../scripts/e2e-guard.mjs";
-import { FAKE_APP, startFakeApp } from "./fake-oauth-app";
+import { FAKE_APP, fakeAppState, startFakeApp } from "./fake-oauth-app";
 
 // An app connecting through OAuth from start to finish, the way Claude Code
 // or claude.ai does (ADR 0093). The test plays the app: it finds Snippr's
@@ -28,6 +28,9 @@ import { FAKE_APP, startFakeApp } from "./fake-oauth-app";
 let fakeApp: Server;
 test.beforeAll(async () => {
   fakeApp = await startFakeApp();
+});
+test.afterEach(() => {
+  fakeAppState.failures = 0;
 });
 test.afterAll(async () => {
   await new Promise((resolve) => fakeApp.close(resolve));
@@ -434,6 +437,142 @@ for (const javaScriptEnabled of [true, false]) {
     await context.close();
   });
 }
+
+// An Allow that can't go ahead leads back to the consent page, which used to
+// start over with saving ticked. Each test unticks it, has Allow fail one way,
+// and then checks that a second Allow, with the box left alone, connects the
+// app without saving.
+test.describe("saving stays unticked when Allow has to be tried again", () => {
+  /** Opens the question and unticks saving. Returns what `allowAgain` needs. */
+  async function untick(page: Page, found: Discovered) {
+    const asked = consentRequest(found);
+    await page.goto(asked.url);
+    await saveCheckbox(page).click();
+    await expect(saveCheckbox(page)).not.toBeChecked();
+    return { found, verifier: asked.verifier };
+  }
+
+  const allow = (page: Page) =>
+    page.getByRole("button", { name: "Allow", exact: true }).click();
+
+  async function allowAgain(
+    page: Page,
+    { found, verifier }: { found: Discovered; verifier: string },
+  ) {
+    await expect(saveCheckbox(page)).not.toBeChecked();
+    const answer = await press(page, "Allow");
+    // Snippr's note about the box is its own, not the app's to see.
+    expect([...answer.keys()].sort()).toEqual(["code", "iss", "state"]);
+
+    const traded = await tokenRequest(page.request, found, {
+      grant_type: "authorization_code",
+      code: answer.get("code")!,
+      code_verifier: verifier,
+      client_id: FAKE_APP.clientId,
+      redirect_uri: FAKE_APP.callback,
+      resource: found.resource,
+    });
+    expect(traded.status()).toBe(200);
+    expect((await traded.json()).scope).toBe("snippets:read");
+  }
+
+  test("the app can't be looked up", async ({ page, request, baseURL }) => {
+    const found = await discover(request);
+    await signIn(page, await seedUser(), baseURL);
+    const asked = await untick(page, found);
+
+    fakeAppState.failures = Infinity;
+    await allow(page);
+    await expect(
+      page.getByText("Snippr couldn't look the app up just now."),
+    ).toBeVisible();
+
+    fakeAppState.failures = 0;
+    await page.getByRole("link", { name: "Try again" }).click();
+    await allowAgain(page, asked);
+  });
+
+  // Only the button's own check fails, so the question comes straight back
+  // with no page in between. Ticking the box then has to count too.
+  test("the app can't be looked up, for a moment", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const found = await discover(request);
+    await signIn(page, await seedUser(), baseURL);
+    const asked = await untick(page, found);
+
+    fakeAppState.failures = 1;
+    await allow(page);
+    await expect(page).toHaveURL(/snippr_save=no/);
+    await expect(saveCheckbox(page)).not.toBeChecked();
+
+    await saveCheckbox(page).click();
+    fakeAppState.failures = 1;
+    await allow(page);
+    await expect(page).not.toHaveURL(/snippr_save/);
+    await expect(saveCheckbox(page)).toBeChecked();
+
+    await saveCheckbox(page).click();
+    await allowAgain(page, asked);
+  });
+
+  test("signed out by then", async ({ page, request, baseURL }) => {
+    const found = await discover(request);
+    const sessionToken = await seedUser();
+    await signIn(page, sessionToken, baseURL);
+    const asked = await untick(page, found);
+
+    await page.context().clearCookies();
+    await allow(page);
+    await expect(page).toHaveURL(/\/login\?/);
+
+    // Where NextAuth would send you after GitHub. "signing in on the way"
+    // checks that the login page hands this address over.
+    const returnTo = new URL(page.url()).searchParams.get("returnTo")!;
+    await signIn(page, sessionToken, baseURL);
+    await page.goto(returnTo);
+    await allowAgain(page, asked);
+  });
+
+  test("the last place went to another app", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const found = await discover(request);
+    await signIn(page, await seedUser({ connections: 19 }), baseURL);
+    const asked = await untick(page, found);
+
+    const other = await page.context().newPage();
+    await other.goto(consentRequest(found).url);
+    await press(other, "Allow");
+
+    await allow(page);
+    await expect(
+      page.getByRole("heading", {
+        name: "You've hit the 20 connected app limit.",
+      }),
+    ).toBeVisible();
+
+    await other.goto("/connect");
+    await other
+      .getByRole("button", { name: `Disconnect ${FAKE_APP.name} 1` })
+      .first()
+      .click();
+    await other
+      .getByRole("button", { name: `Confirm disconnect ${FAKE_APP.name} 1` })
+      .first()
+      .click();
+    await expect(connectedApps(other)).toHaveCount(19);
+
+    await page
+      .getByRole("link", { name: `try ${FAKE_APP.name} again` })
+      .click();
+    await allowAgain(page, asked);
+  });
+});
 
 // Nothing to choose when the app never asked to save, so the page has no
 // checkbox, and says the app can't.

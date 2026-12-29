@@ -78,6 +78,37 @@ const PARAMS = [
   "state",
 ] as const;
 
+/**
+ * Snippr's own note in the consent page's address, beside the app's request:
+ * saving was unticked when an Allow couldn't go ahead. Without it the page
+ * would start over with the box ticked. Named after Snippr so that it can't
+ * clash with a parameter OAuth defines.
+ */
+const SAVE_PARAM = "snippr_save";
+const SAVE_UNTICKED = "no";
+
+/**
+ * Splits the consent page's address into the app's request, without the note,
+ * and whether the saving checkbox starts ticked. Anyone can write the address,
+ * the app included, so the note can only untick the box. Ticked is how it
+ * starts anyway, so no link can ask for more than a plain one does.
+ */
+export function readConsentParams(params: URLSearchParams): {
+  request: URLSearchParams;
+  saveTicked: boolean;
+} {
+  const request = new URLSearchParams(params);
+  request.delete(SAVE_PARAM);
+  return { request, saveTicked: params.get(SAVE_PARAM) !== SAVE_UNTICKED };
+}
+
+/** The consent page's address for a request, with the note if it's needed. */
+function consentPath(params: URLSearchParams, answer: ConsentAnswer): string {
+  const { request } = readConsentParams(params);
+  if (answer.allow && !answer.save) request.set(SAVE_PARAM, SAVE_UNTICKED);
+  return `${AUTHORIZE_PATH}?${request}`;
+}
+
 export async function checkRequest(
   deps: CheckDeps,
   params: URLSearchParams,
@@ -198,7 +229,8 @@ export type ConsentAnswer = { allow: false } | { allow: true; save: boolean };
 /**
  * Acts on Allow or Deny, and says where the browser goes next: back to the
  * app, or back to the consent page if the request can't go ahead. The page
- * checks everything again and shows why, so the reasons are written once.
+ * checks everything again and shows why, so the reasons are written once. An
+ * Allow with saving unticked goes back with a note of that.
  */
 export async function answerRequest(
   deps: AnswerDeps,
@@ -206,7 +238,7 @@ export async function answerRequest(
   params: URLSearchParams,
   answer: ConsentAnswer,
 ): Promise<string> {
-  const consentPage = `${AUTHORIZE_PATH}?${params}`;
+  const consentPage = consentPath(params, answer);
   if (!user || user.isGuest) return consentPage;
 
   const checked = await checkRequest(deps, params);

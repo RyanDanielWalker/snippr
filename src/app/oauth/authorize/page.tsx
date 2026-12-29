@@ -8,6 +8,7 @@ import { authOptions } from "@/lib/auth";
 import {
   CONNECTION_CAP,
   checkRequest,
+  readConsentParams,
   returnHost,
   type AuthorizeRequest,
 } from "@/lib/oauth-authorize";
@@ -35,7 +36,10 @@ export default async function AuthorizePage({
   for (const [name, value] of Object.entries(await searchParams)) {
     for (const one of [value ?? []].flat()) params.append(name, one);
   }
+  // The whole address, so signing in or trying again keeps saving unticked.
+  // Everything else gets only the app's part of it.
   const thisPage = `${AUTHORIZE_PATH}?${params}`;
+  const { request: appRequest, saveTicked } = readConsentParams(params);
 
   // Who you are comes before the request, so a stranger can't make Snippr
   // fetch anything.
@@ -59,7 +63,7 @@ export default async function AuthorizePage({
       server: oauthServer(process.env),
       testClientHost: testClientHost(process.env),
     },
-    params,
+    appRequest,
   );
   if (checked.kind === "send-back") redirect(checked.url);
   if (checked.kind === "refused") {
@@ -84,7 +88,7 @@ export default async function AuthorizePage({
           </a>
           .
         </p>
-        <ConsentForm request={params.toString()} atLimit />
+        <ConsentForm request={appRequest.toString()} atLimit />
       </Panel>
     );
   }
@@ -103,7 +107,11 @@ export default async function AuthorizePage({
         </p>
         <p>{whereItGoes(request)}</p>
       </div>
-      <ConsentForm request={params.toString()} offerSave={asksToSave} />
+      <ConsentForm
+        request={appRequest.toString()}
+        offerSave={asksToSave}
+        saveTicked={saveTicked}
+      />
       {session.user.email && (
         <p className="text-sm text-fg-subtle wrap-anywhere">
           Signed in as {session.user.email}

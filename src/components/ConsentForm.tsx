@@ -15,16 +15,20 @@ const secondary =
  * Allow and Deny on the consent page. `request` is the app's request, as the
  * text after the `?`, and the action checks it again. `offerSave` adds the
  * checkbox that decides whether the app may save, for an app that asked to.
+ * `saveTicked` is false when it was unticked for an Allow that has to be tried
+ * again.
  * At the limit there's no Allow, and Deny becomes Cancel, which tells the app
  * the same thing.
  */
 export default function ConsentForm({
   request,
   offerSave = false,
+  saveTicked = true,
   atLimit = false,
 }: {
   request: string;
   offerSave?: boolean;
+  saveTicked?: boolean;
   atLimit?: boolean;
 }) {
   return (
@@ -48,7 +52,7 @@ export default function ConsentForm({
             type="checkbox"
             id="consent-save"
             name="save"
-            defaultChecked
+            defaultChecked={saveTicked}
             className="size-5 shrink-0 accent-inverse cursor-pointer"
           />
           {SAVE_CHOICE_LABEL}
