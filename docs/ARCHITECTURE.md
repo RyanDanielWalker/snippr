@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-28 (after ADR 0103). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-29 (after ADR 0103). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -433,6 +433,22 @@ The token form on the Connect page does use JavaScript for this ("What a token o
 The app finds out when it trades the code: the answer's `scope` says what it was given. OAuth requires that when it's less than was asked for (RFC 6749, section 3.3). What the scope changes after that is under "What a connection may do", in "MCP server".
 
 **Pressing a button checks everything again.** Allow and Deny are Server Actions (`src/app/actions/answer-oauth-request.ts`). Next.js refuses one that didn't come from our own pages, so another site can't press Allow for you. But the form carries the request back as plain text, which the person sending it can change. So `answerRequest` trusts nothing from the first check and runs it again. If something no longer passes, it sends you back to the page, which explains.
+
+**Saving stays unticked when Allow has to be tried again.** Three things can stop an Allow and send you back to the page: Snippr can't look the app up just then, you've been signed out, or another app took the last of the 20 places. The page starts with "Let it save new snippets" ticked. So without help, someone who had unticked it would have to notice and untick it again, or give more access than they meant to.
+
+The help is a note in the address. When the box was unticked, `answerRequest` sends you back with one more parameter after the app's own:
+
+```text
+/oauth/authorize?client_id=...&state=xyz&snippr_save=no
+```
+
+`readConsentParams` splits that address into the app's request, without the note, and whether the box starts ticked. The whole address, note included, is what "Try again" links to and what `/login` brings you back to, so the choice survives both. Three rules keep the note from doing anything else:
+
+- **It can only untick the box.** Anyone can write an address, and an app writes the one that brings you here. `no` is the only value that counts, and it gives less access. There's no value for "ticked", because that's how the page starts anyway.
+- **The app never gets it.** The answer to an app is built from its return address and its `state`, not from the page's address.
+- **It isn't kept in the form.** The form holds only the app's request, so the box you see is what counts. Tick it again on the second try, and if that Allow has to be repeated too, it comes back ticked.
+
+A cookie or a database row could have held the choice instead. Either would need a way to tell which request it belonged to, and a time to be cleaned up. The address already belongs to one request and goes away with it. Deny doesn't carry the choice, since someone pressing it isn't giving any access.
 
 **What Allow does.** It makes a code from 32 random bytes and stores the code's hash with the PKCE challenge, the return address, and the resource. Then it sends you back to the app:
 
@@ -1037,7 +1053,7 @@ e2e/
 ├── fake-oauth-app.ts           Not a test: a fake app on port 3102 that serves its client document and the page Allow sends you back to, for oauth.spec.ts
 ├── demo.spec.ts                End-to-end test: demo, open a card from its title button and reach a folder's ⋯ from the keyboard, open and close its menu and delete a folder with the arrow keys, create, search, drag into a folder, move a card with Move from the keyboard and back with the mouse, drag back out through a hidden Unorganized, drag a card onto a hidden Archive row, the edit form's Save clear of a toast on two short laptop windows, Format and Undo format from the keyboard, archive and unarchive a card, the hint on trying to drag an archived card and a click on it still opening the preview, the armed Delete counting a folder's archived snippets in its note and its description, Tab stays in dialogs, prompts wrap and code doesn't, the demo's used-up-AI message, every line of Things to try ticking, and the list staying closed
 ├── ime.spec.ts                 Enter and Escape an IME is using, in both browsers' forms, don't search, save, or close a folder name
-├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, saves through /api/mcp, refreshes, and is disconnected; an app connected without saving, and one that never asked to; Enter on the saving checkbox answers nothing, with JavaScript on and off; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
+├── oauth.spec.ts               An app finds OAuth from /api/mcp's 401, is allowed, trades its code, saves through /api/mcp, refreshes, and is disconnected; an app connected without saving, and one that never asked to; Enter on the saving checkbox answers nothing, with JavaScript on and off; saving stays unticked when Allow has to be tried again; a refresh token used twice; the consent page signed out, Deny, an unknown app, the limit of 20, and a guest
 ├── palette.spec.ts             A member opens snippets (one in another folder, one archived), a folder, a theme, the shortcut list, and an AI search from the palette, with the arrow keys; /, N, and ? from the page, and none of them while typing or with a dialog open; AI search and ✦ Generate answered by the fake Claude through the real routes; the description box and Save waiting until Generate is done
 ├── phone.spec.ts               The dashboard at phone width: no sideways scroll, folder drawer as a dialog (focus in and back, the page inert, Escape in a rename leaves it open, a backdrop tap closes it), Things to try's Move wording, and its tick from Move, deleting the open folder in the drawer leaves the drawer and AI results up, delete from card, preview, and form in one press each, undo one from the toast, the next dialog's buttons sitting above that toast, then restore one from Recently deleted, delete one forever, and empty the rest
 ├── readme-images.ts            Not a test: takes the README's screenshots and GIF (npm run readme-images)
@@ -1168,7 +1184,7 @@ src/
 │   ├── mcp.ts                  The MCP server: token sign-in, three tools on the API's functions, and the 403 for a save without the scope (tested)
 │   ├── mcp-config.ts           What to paste into each MCP client (tested)
 │   ├── open-view.ts            Whether the open view's row has left the sidebar, so the dashboard falls back to All snippets (tested)
-│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; which scope gets stored; the 20 app limit; the host it names (tested)
+│   ├── oauth-authorize.ts      The consent page's rules: check an app's request, then Allow or Deny; which scope gets stored; keeping saving unticked for a second try; the 20 app limit; the host it names (tested)
 │   ├── oauth-clients.ts        Which apps may ask to connect through OAuth: trusted hosts, the app's document, its return addresses, and the test build's one extra host (tested)
 │   ├── oauth-connections.ts    Disconnect from the Connect page: the route's 401, 400, and 403 (tested)
 │   ├── oauth-metadata.ts       Discovery: the two metadata documents, the 401's WWW-Authenticate header, and the 403's (tested, also with the SDK's own client)
