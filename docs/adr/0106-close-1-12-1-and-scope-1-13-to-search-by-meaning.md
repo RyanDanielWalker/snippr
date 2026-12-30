@@ -1,10 +1,10 @@
 # 0106. Close 1.12.1 and scope 1.13 to search by meaning
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 - **Related:** `docs/ROADMAP.md`, `src/lib/ai-search.ts`, `src/lib/library-store.ts`, `src/lib/mcp.ts`, `prisma/schema.prisma`, [0005](./0005-ai-features-as-synchronous-claude-calls.md), [0013](./0013-snippet-cap-of-50-for-members-and-10-for-guests.md), [0023](./0023-one-ai-module-on-claude-haiku.md), [0038](./0038-push-commits-with-a-migration-to-a-branch-first.md), [0090](./0090-close-1-7-1-and-scope-1-7-2-to-testing-what-isnt-tested.md)
 
-**Who decided what.** Claude recommended stopping for a while after 1.12.1, and named search by meaning as the milestone to pick for learning something new. Ryan picked it on 2026-12-30, to be started in a later session: "scope search by meaning for fresh start next time". The six decisions below are open. Claude's recommendation is given in each, and this record stays Proposed until Ryan answers.
+**Who decided what.** Claude recommended stopping for a while after 1.12.1, and named search by meaning as the milestone to pick for learning something new. Ryan picked it on 2026-12-30, to be started in a later session: "scope search by meaning for fresh start next time". Claude laid out the six decisions below, each with its options and a recommendation, and this record was Proposed until Ryan answered. Ryan took all six the same day: "all as recommended".
 
 ## In plain English
 
@@ -49,12 +49,14 @@ Read on 2026-12-30:
 
 ## Decisions inside the milestone
 
+Claude recommended one option in each. Ryan took all six as recommended on 2026-12-30.
+
 ### 1. Whether to measure first
 
 1. **Build it and switch.** **Cost:** if it's worse, or no better than the cheap fix, we find out after the work, or never.
 2. **Compare first, on made-up snippets, and stop if it doesn't win.** A script runs the same questions through today's search, the cheap fix, and embeddings, and counts how often the right snippet is in the first three, how often a question with no answer gets none, and how long each takes. **Cost:** a session's work before anything a visitor could see, and it may end the milestone early.
 
-**Recommended: option 2,** with the rule set before the numbers are in. Embeddings go ahead if they find more than today's search does and at least as much as the cheap fix. If the cheap fix does as well, 1.13 becomes the cheap fix. Ryan sees the numbers and makes the call either way.
+**Picked: option 2, as recommended,** with the rule set before the numbers are in. Embeddings go ahead if they find more than today's search does and at least as much as the cheap fix. If the cheap fix does as well, 1.13 becomes the cheap fix. Ryan sees the numbers and makes the call either way.
 
 ### 2. Who picks the results
 
@@ -62,7 +64,7 @@ Read on 2026-12-30:
 2. **Embeddings find the closest ten, and Claude picks from those, code included.** Keeps Claude's judgment and its "nothing matches". **Cost:** two calls to two companies for each search, so it's slower than today, and narrowing 50 down to 10 saves little.
 3. **Embeddings find the closest ten, and a *reranker* orders them.** That's a model that scores how well each text answers a question, and Voyage sells one. **Cost:** a second model to learn and pay for, and it still needs a cutoff.
 
-**Recommended: option 1.** It's the only one that could make search faster. The comparison shows whether a cutoff works. If it doesn't, option 2 is the one to fall back to.
+**Picked: option 1, as recommended.** It's the only one that could make search faster. The comparison shows whether a cutoff works. If it doesn't, option 2 is the one to fall back to.
 
 ### 3. Which provider
 
@@ -70,14 +72,14 @@ Read on 2026-12-30:
 2. **OpenAI.** Cheap and widely used. **Cost:** a new account too, no model made for code, and its data terms still have to be read.
 3. **`gte-small` on Supabase.** No new company sees anyone's code. **Cost:** long snippets get cut off, it's English only, and it means running Edge Functions, a second place where Snippr's code would live.
 
-**Recommended: option 1,** trying both `voyage-code-4` and `voyage-4` in the comparison. If the opt-out turns out not to cover the kind of key we have, that comes back to Ryan before going further.
+**Picked: option 1, as recommended,** trying both `voyage-code-4` and `voyage-4` in the comparison. If the opt-out turns out not to cover the kind of key we have, that comes back to Ryan before going further.
 
 ### 4. When a snippet's embedding is made
 
 1. **When it's saved.** **Cost:** every way of saving has to do it (the form, MCP, a new demo), a save now depends on another company being up, and existing snippets need a one-time job.
 2. **At the next search.** A search first embeds whichever of your snippets have none, or have changed since, in one request. Existing snippets, edits, MCP saves, and a change of model all work the same way, with no job to run. Someone who never uses AI search never has their code sent anywhere. **Cost:** the first search, and the first one after an edit, take longer.
 
-**Recommended: option 2.**
+**Picked: option 2, as recommended.**
 
 ### 5. What people are told
 
@@ -86,7 +88,7 @@ Today a snippet's code goes to Claude only when you press ✦ Generate. After th
 1. **A line beside the AI search switch,** something like "AI search sends your snippets to Voyage AI to compare them." Plus the README. **Cost:** a little more text on the dashboard.
 2. **The README only.** **Cost:** people who use Snippr don't read its README.
 
-**Recommended: option 1.** People keep private code in here.
+**Picked: option 1, as recommended.** People keep private code in here.
 
 ### 6. The cap of 50
 
@@ -95,7 +97,7 @@ Today a snippet's code goes to Claude only when you press ✦ Generate. After th
 1. **Leave it.** **Cost:** the clearest benefit of embeddings, that they don't mind a big library, goes unused for now.
 2. **Raise it, to 200 say.** **Cost:** the dashboard loads and highlights every snippet at once, so a bigger library makes the page slower, and that's separate work.
 
-**Recommended: option 1.** Raising it can be its own milestone, starting from how the page loads.
+**Picked: option 1, as recommended.** Raising it can be its own milestone, starting from how the page loads.
 
 ## How it fits together
 
