@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
-import { hashToken } from "../src/lib/api-tokens";
+import { generateToken, hashToken } from "../src/lib/api-tokens";
 import {
   ACCESS_TOKEN_PREFIX,
   OAUTH_READ_SCOPE,
@@ -40,8 +40,15 @@ type SeededConnection = {
  */
 async function signInMember(
   name: string,
-  // Leave out a token's scope for the column's default, which may save.
-  apiTokens: { name: string; createdAt: Date; scope?: string }[] = [],
+  // Leave out a token's scope for the column's default, which may save, and
+  // `token` unless the test sends it to /api/mcp.
+  apiTokens: {
+    name: string;
+    createdAt: Date;
+    lastUsedAt?: Date;
+    scope?: string;
+    token?: string;
+  }[] = [],
   connections: SeededConnection[] = [],
 ): Promise<string> {
   const database = e2eDatabase(process.env);
@@ -63,9 +70,9 @@ async function signInMember(
           },
         },
         apiTokens: {
-          create: apiTokens.map((t) => ({
+          create: apiTokens.map(({ token, ...t }) => ({
             ...t,
-            tokenHash: randomBytes(32).toString("hex"),
+            tokenHash: hashToken(token ?? generateToken()),
           })),
         },
         oauthConnections: {
@@ -171,14 +178,16 @@ test("a token's date is in the reader's time zone", async ({
       timezoneId: "Pacific/Kiritimati",
       createdAt: "2025-03-04T23:30:00Z",
       shown: "Made Mar 5, 2025 · Never used",
+      stopped: "Stopped working Jun 3, 2025",
     },
     {
       timezoneId: "Pacific/Pago_Pago",
       createdAt: "2025-03-04T08:00:00Z",
       shown: "Made Mar 3, 2025 · Never used",
+      stopped: "Stopped working Jun 1, 2025",
     },
   ];
-  for (const { timezoneId, createdAt, shown } of cases) {
+  for (const { timezoneId, createdAt, shown, stopped } of cases) {
     const sessionToken = await signInMember("Zones", [
       { name: timezoneId, createdAt: new Date(createdAt) },
     ]);
@@ -190,8 +199,10 @@ test("a token's date is in the reader's time zone", async ({
     await page.goto("/connect");
     const row = page.getByRole("listitem").filter({ hasText: timezoneId });
     await expect(row.getByText(/^Made /)).toHaveText(shown);
+    // 90 days later, by the same clock (ADR 0104).
+    await expect(row.getByText(/^Stopped /)).toHaveText(stopped);
     // The exact moment stays in the markup, whatever the zone.
-    await expect(row.locator("time")).toHaveAttribute(
+    await expect(row.locator("time").first()).toHaveAttribute(
       "datetime",
       new Date(createdAt).toISOString(),
     );
@@ -253,7 +264,8 @@ test("a token's line says when it was last used", async ({ page, baseURL }) => {
 // row uses, and Revoke's description ends with it, after the dates, so a
 // screen reader hears it too.
 test("a token's row says what it can do", async ({ page, baseURL }) => {
-  const createdAt = new Date("2026-12-01T12:00:00Z");
+  // Made just now, since a token that has stopped doesn't say what it can do.
+  const createdAt = new Date();
   const sessionToken = await signInMember("Access", [
     { name: "Laptop", createdAt },
     { name: "Cursor", createdAt, scope: OAUTH_READ_SCOPE },
@@ -274,9 +286,103 @@ test("a token's row says what it can do", async ({ page, baseURL }) => {
     await expect(
       page.getByRole("button", { name: `Revoke ${name}`, exact: true }),
     ).toHaveAccessibleDescription(
-      new RegExp(`^Made Dec \\d, 2026 · Never used ${access}$`),
+      new RegExp(
+        `^Made .+ · Never used Stops working .+ unless it's used ${access}$`,
+      ),
     );
   }
+});
+
+// A token's row says when it stops, and sign-in agrees (ADR 0104): one in use
+// counts from its last use, one never used from the day it was made, and one
+// past its 90 days says so and gets a 401. A stopped token stays listed until
+// it's revoked, so this is where someone finds out why their app broke.
+test("a token's row says when it stops", async ({ page, baseURL }) => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const daysFromNow = (days: number) => new Date(Date.now() + days * DAY_MS);
+  const tokens = {
+    "In use": generateToken(),
+    Untouched: generateToken(),
+    Forgotten: generateToken(),
+  };
+  const sessionToken = await signInMember("Stops", [
+    {
+      name: "In use",
+      createdAt: daysFromNow(-200),
+      lastUsedAt: daysFromNow(-10),
+      token: tokens["In use"],
+    },
+    {
+      name: "Untouched",
+      createdAt: daysFromNow(-20),
+      token: tokens.Untouched,
+    },
+    {
+      name: "Forgotten",
+      createdAt: daysFromNow(-200),
+      lastUsedAt: daysFromNow(-95),
+      token: tokens.Forgotten,
+    },
+  ]);
+  await page
+    .context()
+    .addCookies([
+      { name: "next-auth.session-token", value: sessionToken, url: baseURL },
+    ]);
+  await page.goto("/connect");
+  await expect(
+    page.getByText(
+      "A token stops working once it goes 90 days without being used.",
+    ),
+  ).toBeVisible();
+
+  const timeZone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+  const day = (days: number) =>
+    formatCreated(daysFromNow(days).toISOString(), timeZone);
+  const row = (name: string) =>
+    page.getByRole("listitem").filter({ hasText: name });
+  const revoke = (name: string) =>
+    page.getByRole("button", { name: `Revoke ${name}`, exact: true });
+
+  await expect(row("In use").getByText(/^Stop/)).toHaveText(
+    `Stops working ${day(80)} unless it's used`,
+  );
+  await expect(row("Untouched").getByText(/^Stop/)).toHaveText(
+    `Stops working ${day(70)} unless it's used`,
+  );
+  await expect(row("Forgotten").getByText(/^Stop/)).toHaveText(
+    `Stopped working ${day(-5)}`,
+  );
+  // It can't search or save any more, so it doesn't say it can, on the page
+  // or to a screen reader.
+  await expect(revoke("Forgotten")).toHaveAccessibleDescription(
+    `Made ${day(-200)} · Last used ${day(-95)} Stopped working ${day(-5)}`,
+  );
+
+  const mcp = (token: string) =>
+    page.request.post("/api/mcp", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, text/event-stream",
+      },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+  expect((await mcp(tokens["In use"])).status()).toBe(200);
+  expect((await mcp(tokens.Untouched)).status()).toBe(200);
+  const refused = await mcp(tokens.Forgotten);
+  expect(refused.status()).toBe(401);
+  expect((await refused.json()).error).toContain("wasn't used for 90 days");
+
+  // Trying it didn't wake it, and Revoke still clears it.
+  await page.reload();
+  await expect(row("Forgotten").getByText(/^Stop/)).toHaveText(
+    `Stopped working ${day(-5)}`,
+  );
+  await revoke("Forgotten").press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(row("Forgotten")).toHaveCount(0);
 });
 
 // Unticking "Let it save new snippets" makes a token that can't (ADR 0102).
@@ -459,6 +565,9 @@ test("disconnecting an app signs it out, and focus follows", async ({
   await expect(apps.nth(0).getByText(/^Connected /)).toHaveText(
     /^Connected Dec \d, 2026 · /,
   );
+
+  // An app goes by its own 30 days, so it doesn't get a token's line.
+  await expect(apps.getByText(/^Stop/)).toHaveCount(0);
 
   // What each may do is on the page, and Disconnect's description ends
   // with it, after the dates, so a screen reader hears it too.

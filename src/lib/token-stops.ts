@@ -11,6 +11,9 @@
  * OAuth has its own rule, 30 days (src/lib/oauth-tokens.ts).
  */
 
+/** The two dates the rule goes by. */
+type TokenDates = { createdAt: Date; lastUsedAt: Date | null };
+
 export const UNUSED_DAYS = 90;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,12 +26,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * this can be up to an hour early. Out of 90 days, that's not worth a write
  * on every request.
  */
-export function tokenStopsAt({
-  createdAt,
-  lastUsedAt,
-}: {
-  createdAt: Date;
-  lastUsedAt: Date | null;
-}): Date {
+export function tokenStopsAt({ createdAt, lastUsedAt }: TokenDates): Date {
   return new Date((lastUsedAt ?? createdAt).getTime() + UNUSED_DAYS * DAY_MS);
+}
+
+/**
+ * Whether a token has stopped. Sign-in and the Connect page both ask this,
+ * so the page can't say a token works when sign-in would refuse it.
+ */
+export function tokenHasStopped(token: TokenDates, now: Date): boolean {
+  return tokenStopsAt(token) <= now;
 }

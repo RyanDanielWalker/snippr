@@ -15,6 +15,7 @@ import { unavailableButton } from "@/lib/unavailable-button";
 import { TOKEN_NAME_MAX } from "@/lib/field-limits";
 import { clientSetups, MCP_URL } from "@/lib/mcp-config";
 import { SAVE_CHOICE_LABEL } from "@/lib/oauth-server";
+import { UNUSED_DAYS } from "@/lib/token-stops";
 
 /** A token or a connected app, as its row on the page shows it. */
 type Row = {
@@ -26,9 +27,14 @@ type Row = {
   lastUsedAt: string | null;
   /** Whether it may save new snippets (docs/adr/0099, docs/adr/0102). */
   canSave: boolean;
+  /**
+   * When a token stops from going unused, or stopped (docs/adr/0104). Left
+   * out for an app, which goes by its own 30 days and leaves the list then.
+   */
+  stops?: { at: string; stopped: boolean };
 };
 
-/** The line under a row's dates. */
+/** What a row may do, on its last line. */
 const ACCESS = {
   save: "Can search, read, and save",
   read: "Can search and read, not save",
@@ -224,6 +230,10 @@ function CreateToken({
           {saving ? "Making..." : "Make a token"}
         </button>
       </div>
+      <p className="text-xs text-fg-subtle">
+        A token stops working once it goes {UNUSED_DAYS} days without being
+        used.
+      </p>
       {error && (
         <p role="alert" className="text-sm text-danger-text">
           {error}
@@ -417,6 +427,7 @@ function RemovableItem({
   const toast = useToast();
   const confirm = useConfirmPress();
   const datesId = useId();
+  const stopsId = useId();
   const accessId = useId();
   const [error, setError] = useState<string | null>(null);
   const [removing, startRemoving] = useTransition();
@@ -465,9 +476,29 @@ function RemovableItem({
             "Never used"
           )}
         </p>
-        <p id={accessId} className="text-xs text-fg-subtle">
-          {row.canSave ? ACCESS.save : ACCESS.read}
-        </p>
+        {row.stops && (
+          <p
+            id={stopsId}
+            className={`text-xs ${row.stops.stopped ? "text-danger-text" : "text-fg-subtle"}`}
+          >
+            {row.stops.stopped ? (
+              <>
+                Stopped working <CreatedDate iso={row.stops.at} />
+              </>
+            ) : (
+              <>
+                Stops working <CreatedDate iso={row.stops.at} /> unless
+                it&apos;s used
+              </>
+            )}
+          </p>
+        )}
+        {/* A stopped token can't do anything, so it doesn't say it can. */}
+        {!row.stops?.stopped && (
+          <p id={accessId} className="text-xs text-fg-subtle">
+            {row.canSave ? ACCESS.save : ACCESS.read}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-xs text-danger-text mt-1">
             {error}
@@ -481,10 +512,11 @@ function RemovableItem({
         data-focus-primary
         // The visible label plus which row, so a screen reader hears both.
         // The dates follow as its description, which tells apart two rows
-        // with the same name, and then what it may do, so the choice to
-        // remove it is heard with the reason someone might.
+        // with the same name, then when it stops, and then what it may do,
+        // so the choice to remove it is heard with the reason someone might.
+        // An id whose line isn't there is skipped.
         aria-label={`${label} ${row.name}`}
-        aria-describedby={`${datesId} ${accessId}`}
+        aria-describedby={`${datesId} ${stopsId} ${accessId}`}
         className={`text-xs rounded-box px-3 py-1.5 transition ${
           confirm.armed
             ? "bg-danger hover:bg-danger-hover text-danger-fg"

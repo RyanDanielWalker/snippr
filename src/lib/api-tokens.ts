@@ -12,7 +12,7 @@ import {
 import type { OAuthStore } from "@/lib/oauth-store";
 import { parseBody } from "@/lib/request-body";
 import { createTokenSchema, deleteByIdSchema } from "@/lib/schemas";
-import { tokenStopsAt } from "@/lib/token-stops";
+import { tokenHasStopped } from "@/lib/token-stops";
 
 /**
  * Personal access tokens, and how an MCP client signs in with one (see
@@ -179,7 +179,9 @@ async function signInPersonal(
   // Guests can't make tokens. Refusing one anyway means a guest's token,
   // however it came to exist, never outlives the guest's 24 hours.
   if (!owner || isGuest(owner)) return INVALID;
-  if (tokenStopsAt(owner.token) <= now) return { ok: false, reason: "unused" };
+  if (tokenHasStopped(owner.token, now)) {
+    return { ok: false, reason: "unused" };
+  }
   const { id, lastUsedAt, scope } = owner.token;
   return {
     ok: true,
