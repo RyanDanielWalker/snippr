@@ -34,7 +34,7 @@ Accounts hold 50 snippets, and the demo holds 10.
 
 ### Your snippets in claude.ai, Claude Code, or Cursor
 
-![The Connect page: a new token, blanked out, with the command for Claude Code and the JSON for Cursor, then the token's row, which can search and read but not save, and Claude Code under Connected apps, which can save too](docs/images/connect.png)
+![The Connect page: a new token, blanked out, with the command for Claude Code and the JSON for Cursor, then the token's row, which says when it stops working and that it can search and read but not save, and Claude Code under Connected apps, which can save too](docs/images/connect.png)
 
 Apps that speak OAuth, like claude.ai and Claude Code, need no token. Add `https://snippr.dev/api/mcp` as a connector, press Allow on Snippr's page, and the app shows up under Connected apps. Untick "Let it save new snippets" first and it can only search and read. For the rest, like Cursor, make a token on the Connect page and paste one line into the client. The same checkbox is on that form. A token stops working once it goes 90 days without being used, so a forgotten one doesn't stay a way in. Then ask it for "my debounce snippet" from any project. The server has three tools:
 
