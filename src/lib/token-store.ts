@@ -47,6 +47,7 @@ export const tokenStore: TokenStore = {
       where: { tokenHash },
       select: {
         id: true,
+        createdAt: true,
         lastUsedAt: true,
         scope: true,
         user: { select: { id: true, guestExpiresAt: true } },
@@ -57,6 +58,7 @@ export const tokenStore: TokenStore = {
       ...token.user,
       token: {
         id: token.id,
+        createdAt: token.createdAt,
         lastUsedAt: token.lastUsedAt,
         scope: token.scope,
       },

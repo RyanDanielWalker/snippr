@@ -87,19 +87,23 @@ describe("the token endpoint", () => {
     expect(second.status).toBe(200);
 
     const signedIn = {
-      user: { id: userId, isGuest: false },
-      kind: "oauth",
-      // allow() connects with scope "snippets", which may save (ADR 0099).
-      maySave: true,
-      used: { id, lastUsedAt: null },
+      ok: true,
+      signIn: {
+        user: { id: userId, isGuest: false },
+        kind: "oauth",
+        // allow() connects with scope "snippets", which may save (ADR 0099).
+        maySave: true,
+        used: { id, lastUsedAt: null },
+      },
     };
+    const refused = { ok: false, reason: "invalid" };
     // The first one keeps working until its hour is up (docs/adr/0096).
     expect(await signIn(first.body.access_token)).toEqual(signedIn);
     expect(await signIn(second.body.access_token)).toEqual(signedIn);
-    expect(await signIn(second.body.refresh_token)).toBeNull();
+    expect(await signIn(second.body.refresh_token)).toEqual(refused);
 
     await oauthStore.disconnect(id, userId);
-    expect(await signIn(second.body.access_token)).toBeNull();
+    expect(await signIn(second.body.access_token)).toEqual(refused);
   });
 
   it("keeps a read-only app read-only, however often it refreshes", async () => {
@@ -107,7 +111,9 @@ describe("the token endpoint", () => {
     let { body } = await trade("code");
     for (let i = 0; i < 3; i++) {
       expect(body.scope).toBe("snippets:read");
-      expect(await signIn(body.access_token)).toMatchObject({ maySave: false });
+      expect(await signIn(body.access_token)).toMatchObject({
+        signIn: { maySave: false },
+      });
       ({ body } = await refresh(body.refresh_token));
     }
   });

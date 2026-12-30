@@ -111,8 +111,8 @@ function fakeStore(extra: StoredToken[] = []) {
       const token = [...tokens.values()].find((t) => t.tokenHash === tokenHash);
       const user = token && users.get(token.userId);
       if (!token || !user) return null;
-      const { id, lastUsedAt, scope = "snippets" } = token;
-      return { ...user, token: { id, lastUsedAt, scope } };
+      const { id, createdAt, lastUsedAt, scope = "snippets" } = token;
+      return { ...user, token: { id, createdAt, lastUsedAt, scope } };
     }),
     // Matches on id and userId, like the Prisma store.
     recordUse: vi.fn(async (id: string, userId: string, at: Date) => {
@@ -185,6 +185,7 @@ function signIn(
   store: Pick<TokenStore, "findUser">,
   authorization: string,
   oauth: Partial<SignInDeps> = {},
+  now = at,
 ) {
   return signInWithToken(
     {
@@ -194,18 +195,24 @@ function signIn(
       ...oauth,
     },
     withAuth(authorization),
-    at,
+    now,
   );
 }
+
+/** What every refusal but a stopped token's says. */
+const INVALID = { ok: false, reason: "invalid" };
 
 describe("signInWithToken", () => {
   it("finds the token's owner, and which token it is", async () => {
     const store = fakeStore();
     expect(await signIn(store, "Bearer snippr_mine")).toEqual({
-      user: me,
-      kind: "personal",
-      used: { id: "token-mine", lastUsedAt: null },
-      maySave: true,
+      ok: true,
+      signIn: {
+        user: me,
+        kind: "personal",
+        used: { id: "token-mine", lastUsedAt: null },
+        maySave: true,
+      },
     });
   });
 
@@ -228,27 +235,79 @@ describe("signInWithToken", () => {
       },
     ]);
     expect(await signIn(store, "Bearer snippr_scoped")).toEqual({
-      user: me,
-      kind: "personal",
-      used: { id: "token-scoped", lastUsedAt: null },
-      maySave,
+      ok: true,
+      signIn: {
+        user: me,
+        kind: "personal",
+        used: { id: "token-scoped", lastUsedAt: null },
+        maySave,
+      },
     });
   });
 
-  it("is null for an unknown token", async () => {
+  it("refuses an unknown token", async () => {
     const store = fakeStore();
-    expect(await signIn(store, "Bearer snippr_nope")).toBeNull();
+    expect(await signIn(store, "Bearer snippr_nope")).toEqual(INVALID);
   });
 
   it("doesn't look up something that isn't a Snippr token", async () => {
     const store = fakeStore();
-    expect(await signIn(store, "Bearer ghp_abc")).toBeNull();
+    expect(await signIn(store, "Bearer ghp_abc")).toEqual(INVALID);
     expect(store.findUser).not.toHaveBeenCalled();
   });
 
   it("refuses a guest's token", async () => {
     const store = fakeStore();
-    expect(await signIn(store, "Bearer snippr_guest")).toBeNull();
+    expect(await signIn(store, "Bearer snippr_guest")).toEqual(INVALID);
+  });
+
+  // docs/adr/0104: 90 days without a use, counted from the last one, or from
+  // the day it was made if there never was one. `at` is when they were made.
+  describe("a token that goes unused", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const afterDays = (days: number, ms = 0) =>
+      new Date(at.getTime() + days * DAY_MS + ms);
+    const UNUSED = { ok: false, reason: "unused" };
+
+    const signInAt = (now: Date, lastUsedAt: Date | null, user = "user-me") =>
+      signIn(
+        fakeStore([
+          {
+            id: "token-old",
+            name: "Old",
+            createdAt: at,
+            lastUsedAt,
+            userId: user,
+            tokenHash: hashToken("snippr_old"),
+          },
+        ]),
+        "Bearer snippr_old",
+        {},
+        now,
+      );
+
+    it("works until a moment before the limit, and not at it", async () => {
+      expect(await signInAt(afterDays(90, -1), null)).toMatchObject({
+        ok: true,
+      });
+      expect(await signInAt(afterDays(90), null)).toEqual(UNUSED);
+    });
+
+    it("counts from the last use, not from when it was made", async () => {
+      const lastUsedAt = afterDays(400);
+      expect(await signInAt(afterDays(490, -1), lastUsedAt)).toMatchObject({
+        ok: true,
+        signIn: { used: { id: "token-old", lastUsedAt } },
+      });
+      expect(await signInAt(afterDays(490), lastUsedAt)).toEqual(UNUSED);
+    });
+
+    // The reason would tell a guest's token apart from a made-up one.
+    it("says nothing special about a guest's", async () => {
+      expect(await signInAt(afterDays(90), null, "user-guest")).toEqual(
+        INVALID,
+      );
+    });
   });
 
   it("needs nothing from OAuth for a personal token", async () => {
@@ -260,7 +319,7 @@ describe("signInWithToken", () => {
     };
     expect(
       await signIn(fakeStore(), "Bearer snippr_mine", oauth),
-    ).not.toBeNull();
+    ).toMatchObject({ ok: true });
     expect(oauth.findOAuthToken).not.toHaveBeenCalled();
   });
 });
@@ -304,10 +363,13 @@ describe("signInWithToken, with an OAuth access token", () => {
   it("finds the user who allowed the app, and its connection", async () => {
     const { result, store } = await signInOAuth();
     expect(result).toEqual({
-      user: me,
-      kind: "oauth",
-      used: { id: "connection-mine", lastUsedAt: at },
-      maySave: true,
+      ok: true,
+      signIn: {
+        user: me,
+        kind: "oauth",
+        used: { id: "connection-mine", lastUsedAt: at },
+        maySave: true,
+      },
     });
     expect(store.findUser).not.toHaveBeenCalled();
   });
@@ -320,16 +382,16 @@ describe("signInWithToken, with an OAuth access token", () => {
     ["snippets", true],
   ])("says a connection holding %j may save: %s", async (scope, maySave) => {
     const { result } = await signInOAuth({}, { scope });
-    expect(result).toMatchObject({ kind: "oauth", maySave });
+    expect(result).toMatchObject({ signIn: { kind: "oauth", maySave } });
   });
 
-  it("is null for one that isn't stored, like after a disconnect", async () => {
+  it("refuses one that isn't stored, like after a disconnect", async () => {
     const { result } = await signInOAuth({}, { token: "snippr-access_gone" });
-    expect(result).toBeNull();
+    expect(result).toEqual(INVALID);
   });
 
   it("refuses one at the moment it expires", async () => {
-    expect((await signInOAuth({ expiresAt: at })).result).toBeNull();
+    expect((await signInOAuth({ expiresAt: at })).result).toEqual(INVALID);
   });
 
   it("refuses one issued for another address", async () => {
@@ -338,13 +400,28 @@ describe("signInWithToken, with an OAuth access token", () => {
       "https://snippr.dev",
       `${RESOURCE}/`,
     ]) {
-      expect((await signInOAuth({ resource })).result).toBeNull();
+      expect((await signInOAuth({ resource })).result).toEqual(INVALID);
     }
+  });
+
+  // An app has its own 30 days, on its refresh token (docs/adr/0104).
+  it("isn't stopped by a connection's old last use", async () => {
+    const { result } = await signInOAuth({
+      connection: {
+        id: "connection-mine",
+        userId: "user-me",
+        clientId: "https://claude.ai/oauth/test-client",
+        scope: "snippets",
+        lastUsedAt: new Date("2025-01-01T00:00:00.000Z"),
+        user: { guestExpiresAt: null },
+      },
+    });
+    expect(result).toMatchObject({ ok: true, signIn: { kind: "oauth" } });
   });
 
   it("refuses a guest's", async () => {
     const { result } = await signInOAuth({}, { guestExpiresAt: at });
-    expect(result).toBeNull();
+    expect(result).toEqual(INVALID);
   });
 
   it("refuses a refresh token, without looking it up", async () => {
@@ -352,11 +429,11 @@ describe("signInWithToken, with an OAuth access token", () => {
       {},
       { token: "snippr-refresh_mine" },
     );
-    expect(result).toBeNull();
+    expect(result).toEqual(INVALID);
     expect(findOAuthToken).not.toHaveBeenCalled();
 
     // And by its row, should one ever carry the wrong prefix.
-    expect((await signInOAuth({ kind: "REFRESH" })).result).toBeNull();
+    expect((await signInOAuth({ kind: "REFRESH" })).result).toEqual(INVALID);
   });
 });
 
@@ -446,10 +523,13 @@ describe("createToken", () => {
 
     // And the new token signs in as its owner, never used yet.
     expect(await signIn(store, `Bearer ${body.token}`)).toEqual({
-      user: me,
-      kind: "personal",
-      used: { id: body.id, lastUsedAt: null },
-      maySave: true,
+      ok: true,
+      signIn: {
+        user: me,
+        kind: "personal",
+        used: { id: body.id, lastUsedAt: null },
+        maySave: true,
+      },
     });
   });
 
@@ -465,7 +545,7 @@ describe("createToken", () => {
     const body = await res.json();
     expect(store.tokens.get(body.id)!.scope).toBe(scope);
     expect(await signIn(store, `Bearer ${body.token}`)).toMatchObject({
-      maySave: save,
+      signIn: { maySave: save },
     });
   });
 
@@ -513,6 +593,6 @@ describe("deleteToken", () => {
     const store = fakeStore();
     const res = await deleteToken(store, me, request({ id: "token-mine" }));
     expect(res.status).toBe(200);
-    expect(await signIn(store, "Bearer snippr_mine")).toBeNull();
+    expect(await signIn(store, "Bearer snippr_mine")).toEqual(INVALID);
   });
 });

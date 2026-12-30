@@ -48,12 +48,17 @@ const owner = (
   guestExpiresAt: Date | null,
   {
     scope = "snippets",
+    createdAt = at,
     ...token
   }: Partial<TokenOwner["token"]> & {
     id: string;
     lastUsedAt: Date | null;
   },
-): TokenOwner => ({ id, guestExpiresAt, token: { ...token, scope } });
+): TokenOwner => ({
+  id,
+  guestExpiresAt,
+  token: { ...token, createdAt, scope },
+});
 
 const TOKENS: Record<string, TokenOwner> = {
   [hashToken("snippr_mine")]: owner("user-me", null, {
@@ -67,6 +72,18 @@ const TOKENS: Record<string, TokenOwner> = {
   [hashToken("snippr_stale")]: owner("user-me", null, {
     id: "token-stale",
     lastUsedAt: minutesAgo(61),
+  }),
+  // Last used exactly 90 days ago, and made 90 days ago but never used
+  // (docs/adr/0104).
+  [hashToken("snippr_unused")]: owner("user-me", null, {
+    id: "token-unused",
+    createdAt: minutesAgo(200 * 24 * 60),
+    lastUsedAt: minutesAgo(90 * 24 * 60),
+  }),
+  [hashToken("snippr_never")]: owner("user-me", null, {
+    id: "token-never",
+    createdAt: minutesAgo(90 * 24 * 60),
+    lastUsedAt: null,
   }),
   [hashToken("snippr_guest")]: owner("user-guest", at, {
     id: "token-guest",
@@ -283,6 +300,27 @@ describe("signing in", () => {
     );
   });
 
+  // docs/adr/0104, decision 5. Only the message differs from any other bad
+  // token's: the header is compared whole, so a change to either shows.
+  it.each(["snippr_unused", "snippr_never"])(
+    "is 401 for %s, and says it stopped from going unused",
+    async (token) => {
+      const { deps } = fakeDeps();
+      const res = await handleMcpRequest(deps, mcpPost(`Bearer ${token}`));
+      const unknown = await handleMcpRequest(
+        deps,
+        mcpPost("Bearer snippr_nope"),
+      );
+      expect(res.status).toBe(401);
+      expect(res.headers.get("WWW-Authenticate")).toBe(
+        unknown.headers.get("WWW-Authenticate"),
+      );
+      expect((await res.json()).error).toBe(
+        "That token stopped working because it wasn't used for 90 days. Make a new one on snippr.dev/connect and put it in this app's settings.",
+      );
+    },
+  );
+
   // A new personal token is the wrong advice for an app: its access token
   // runs out every hour, and the fix is a refresh or a new Allow.
   it.each(["snippr-access_nope", "snippr-refresh_nope"])(
@@ -436,6 +474,9 @@ describe("recording a token's use", () => {
     const { deps } = fakeDeps();
     await handleMcpRequest(deps, mcpPost("Bearer snippr_guest"));
     await handleMcpRequest(deps, mcpPost("Bearer snippr_nope"));
+    // A recorded use would start a stopped token's 90 days again.
+    await handleMcpRequest(deps, mcpPost("Bearer snippr_unused"));
+    await handleMcpRequest(deps, mcpPost("Bearer snippr_never"));
     await handleMcpRequest(deps, mcpPost());
     expect(deps.afterResponse).not.toHaveBeenCalled();
   });

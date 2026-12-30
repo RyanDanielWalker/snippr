@@ -109,7 +109,7 @@ describe("tokenStore", () => {
     expect(await tokenStore.count(ben.id)).toBe(0);
   });
 
-  it("finds a token's owner by hash, with the token's id and last use, or null", async () => {
+  it("finds a token's owner by hash, with the token's id and dates, or null", async () => {
     const bens = await tokenStore.create({
       userId: ben.id,
       name: "Ben's",
@@ -121,7 +121,12 @@ describe("tokenStore", () => {
     expect(await tokenStore.findUser("b")).toEqual({
       id: ben.id,
       guestExpiresAt: null,
-      token: { id: bens.id, lastUsedAt: null, scope: "snippets" },
+      token: {
+        id: bens.id,
+        createdAt: bens.createdAt,
+        lastUsedAt: null,
+        scope: "snippets",
+      },
     });
     expect(await tokenStore.findUser("nope")).toBeNull();
   });

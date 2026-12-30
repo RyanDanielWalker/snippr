@@ -12,6 +12,7 @@ import {
 import type { OAuthStore } from "@/lib/oauth-store";
 import { parseBody } from "@/lib/request-body";
 import { createTokenSchema, deleteByIdSchema } from "@/lib/schemas";
+import { tokenStopsAt } from "@/lib/token-stops";
 
 /**
  * Personal access tokens, and how an MCP client signs in with one (see
@@ -44,13 +45,19 @@ export type TokenSummary = {
 
 /**
  * What the MCP sign-in looks up by a token's hash: whose token it is, which
- * token, so the request can record its use (docs/adr/0092), and what it may
- * do (docs/adr/0102).
+ * token, so the request can record its use (docs/adr/0092), its two dates,
+ * which say whether it has stopped (docs/adr/0104), and what it may do
+ * (docs/adr/0102).
  */
 export type TokenOwner = {
   id: string;
   guestExpiresAt: Date | null;
-  token: { id: string; lastUsedAt: Date | null; scope: string };
+  token: {
+    id: string;
+    createdAt: Date;
+    lastUsedAt: Date | null;
+    scope: string;
+  };
 };
 
 /** What making a token reads and writes, both under one lock. */
@@ -122,6 +129,19 @@ export type TokenSignIn = {
   maySave: boolean;
 };
 
+/**
+ * Why a token didn't sign in. `unused` is a real personal token that went too
+ * long without a use (docs/adr/0104), which gets a message of its own.
+ * Everything else is `invalid`: none sent, unknown, revoked, a guest's, or an
+ * app's that ran out.
+ */
+export type SignInRefusal = "invalid" | "unused";
+
+export type SignInResult =
+  { ok: true; signIn: TokenSignIn } | { ok: false; reason: SignInRefusal };
+
+const INVALID: SignInResult = { ok: false, reason: "invalid" };
+
 export type SignInDeps = {
   findTokenUser: TokenStore["findUser"];
   findOAuthToken: OAuthStore["findToken"];
@@ -133,7 +153,7 @@ export type SignInDeps = {
 };
 
 /**
- * Who a request's token signs in as, or null. The token side of
+ * Who a request's token signs in as, or why it doesn't. The token side of
  * `currentUser()` in src/lib/auth.ts. The prefix says which kind it is, so
  * each request makes one lookup, and a refresh token makes none.
  */
@@ -141,29 +161,34 @@ export async function signInWithToken(
   deps: SignInDeps,
   req: Request,
   now: Date,
-): Promise<TokenSignIn | null> {
+): Promise<SignInResult> {
   const token = bearerToken(req);
-  if (token?.startsWith(TOKEN_PREFIX)) return signInPersonal(deps, token);
+  if (token?.startsWith(TOKEN_PREFIX)) return signInPersonal(deps, token, now);
   if (token?.startsWith(ACCESS_TOKEN_PREFIX)) {
     return signInOAuth(deps, token, now);
   }
-  return null;
+  return INVALID;
 }
 
 async function signInPersonal(
   deps: SignInDeps,
   token: string,
-): Promise<TokenSignIn | null> {
+  now: Date,
+): Promise<SignInResult> {
   const owner = await deps.findTokenUser(hashToken(token));
   // Guests can't make tokens. Refusing one anyway means a guest's token,
   // however it came to exist, never outlives the guest's 24 hours.
-  if (!owner || isGuest(owner)) return null;
+  if (!owner || isGuest(owner)) return INVALID;
+  if (tokenStopsAt(owner.token) <= now) return { ok: false, reason: "unused" };
   const { id, lastUsedAt, scope } = owner.token;
   return {
-    user: { id: owner.id, isGuest: false },
-    kind: "personal",
-    used: { id, lastUsedAt },
-    maySave: scopeMaySave(scope),
+    ok: true,
+    signIn: {
+      user: { id: owner.id, isGuest: false },
+      kind: "personal",
+      used: { id, lastUsedAt },
+      maySave: scopeMaySave(scope),
+    },
   };
 }
 
@@ -176,7 +201,7 @@ async function signInOAuth(
   deps: SignInDeps,
   token: string,
   now: Date,
-): Promise<TokenSignIn | null> {
+): Promise<SignInResult> {
   const found = await deps.findOAuthToken(hashToken(token));
   if (
     !found ||
@@ -186,16 +211,19 @@ async function signInOAuth(
     // The consent page refuses guests. Refused here too, as above.
     isGuest(found.connection.user)
   ) {
-    return null;
+    return INVALID;
   }
   const { id, userId, lastUsedAt, scope } = found.connection;
   return {
-    user: { id: userId, isGuest: false },
-    kind: "oauth",
-    used: { id, lastUsedAt },
-    // Read from the connection, not the token, so a refreshed token can
-    // never hold more than the Allow that made it.
-    maySave: scopeMaySave(scope),
+    ok: true,
+    signIn: {
+      user: { id: userId, isGuest: false },
+      kind: "oauth",
+      used: { id, lastUsedAt },
+      // Read from the connection, not the token, so a refreshed token can
+      // never hold more than the Allow that made it.
+      maySave: scopeMaySave(scope),
+    },
   };
 }
 

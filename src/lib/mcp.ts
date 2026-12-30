@@ -9,6 +9,7 @@ import {
   bearerToken,
   signInWithToken,
   type SignInDeps,
+  type SignInRefusal,
   type TokenSignIn,
   type TokenStore,
 } from "@/lib/api-tokens";
@@ -27,6 +28,7 @@ import {
 import type { OAuthStore } from "@/lib/oauth-store";
 import { createSnippet, getSnippet, type SnippetStore } from "@/lib/snippets";
 import { shouldRecordUse } from "@/lib/token-last-used";
+import { UNUSED_DAYS } from "@/lib/token-stops";
 
 /**
  * The MCP server at `/api/mcp` (see docs/adr/0024), minus Next and Prisma.
@@ -100,8 +102,11 @@ export async function handleMcpRequest(
   req: Request,
 ): Promise<Response> {
   const now = (deps.now ?? (() => new Date()))();
-  const signIn = await signInWithToken(deps, req, now);
-  if (!signIn) return refused(deps, req);
+  const result = await signInWithToken(deps, req, now);
+  // Returns before recordUseLater, so trying a stopped token doesn't count as
+  // a use. If it did, one try would start its 90 days again.
+  if (!result.ok) return refused(deps, req, result.reason);
+  const { signIn } = result;
   recordUseLater(deps, signIn, now);
   if (!signIn.maySave && (await asksToSave(req))) {
     return saveRefused(deps, signIn.kind);
@@ -197,29 +202,35 @@ function saveRefused(deps: McpDeps, kind: TokenSignIn["kind"]): Response {
  * to read how to connect (src/lib/oauth-metadata.ts, docs/adr/0093). A
  * client that sent a personal token ignores that and shows the message.
  *
- * The message depends on the kind of token. A personal one that fails was
- * revoked or mistyped, so the fix is a new one. An app's access token runs
- * out every hour and is refreshed, and one whose app was disconnected needs
- * connecting again, so a new personal token is the wrong advice there. The
- * same goes for a refresh token sent here by mistake.
+ * The message depends on the kind of token, and only the message: the status
+ * and the header are the same for every bad one, since `invalid_token` covers
+ * them all (RFC 6750, 3.1). A personal one that fails was revoked or mistyped,
+ * so the fix is a new one. One that stopped from going unused is told so,
+ * because its setup used to work and nobody broke it (docs/adr/0104,
+ * decision 5). An app's access token runs out every hour and is refreshed,
+ * and one whose app was disconnected needs connecting again, so a new personal
+ * token is the wrong advice there. The same goes for a refresh token sent here
+ * by mistake.
  */
-function refused(deps: McpDeps, req: Request): Response {
+function refused(deps: McpDeps, req: Request, reason: SignInRefusal): Response {
   const token = bearerToken(req);
   const fromApp =
     !!token &&
     (token.startsWith(ACCESS_TOKEN_PREFIX) ||
       token.startsWith(REFRESH_TOKEN_PREFIX));
-  return apiError(
-    401,
-    fromApp
-      ? "That access token has run out, or its app was disconnected. Refresh it, or connect the app again."
-      : "That token doesn't work. Make a new one on snippr.dev/connect.",
-    {
-      "WWW-Authenticate": bearerChallenge(deps.oauthServer(), {
-        tokenSent: token !== null,
-      }),
-    },
-  );
+  let message =
+    "That token doesn't work. Make a new one on snippr.dev/connect.";
+  if (fromApp) {
+    message =
+      "That access token has run out, or its app was disconnected. Refresh it, or connect the app again.";
+  } else if (reason === "unused") {
+    message = `That token stopped working because it wasn't used for ${UNUSED_DAYS} days. Make a new one on snippr.dev/connect and put it in this app's settings.`;
+  }
+  return apiError(401, message, {
+    "WWW-Authenticate": bearerChallenge(deps.oauthServer(), {
+      tokenSent: token !== null,
+    }),
+  });
 }
 
 /**
