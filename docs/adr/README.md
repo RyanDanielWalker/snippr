@@ -137,5 +137,6 @@ Don't write one for routine choices (naming, small refactors, picking a utility 
 | [0103](./0103-close-1-11-and-scope-1-11-1-to-an-audit-and-small-fixes.md) | Close 1.11 and scope 1.11.1 to an audit and small fixes | Accepted |
 | [0104](./0104-close-1-11-1-and-scope-1-12-to-personal-tokens-that-expire.md) | Close 1.11.1 and scope 1.12 to personal tokens that expire | Accepted |
 | [0105](./0105-close-1-12-and-scope-1-12-1-to-a-screen-reader-check-and-small-fixes.md) | Close 1.12 and scope 1.12.1 to a screen reader check and small fixes | Accepted |
+| [0106](./0106-close-1-12-1-and-scope-1-13-to-search-by-meaning.md) | Close 1.12.1 and scope 1.13 to search by meaning | Proposed |
 
 ADRs 0002 through 0008 were written retroactively in October 2026 to document decisions made during the initial build in April 2026. They describe the reasoning at the time, plus what we now know about each choice.
