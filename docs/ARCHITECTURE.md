@@ -2,7 +2,7 @@
 
 This document describes how Snippr is put together **today**. For *why* it's built this way, follow the links to the [decision records](./adr/README.md). For what's changing next, see the [roadmap](./ROADMAP.md).
 
-*Last reviewed: 2026-12-29 (after ADR 0104). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
+*Last reviewed: 2026-12-30 (after ADR 0104). The date is the last time this document was checked, and the ADR is the newest decision it covers.*
 
 ## The short version
 
@@ -317,7 +317,7 @@ erDiagram
 - `AiUsage` counts AI calls per user, endpoint, and hour for rate limiting ([0011](./adr/0011-rate-limit-ai-endpoints-in-postgres.md)).
 - `GuestAiDay` counts the AI calls of all demo guests together, one row per UTC day. It isn't linked to any user, so deleting an expired guest can't lower the count ([0046](./adr/0046-a-shared-daily-ceiling-on-demo-ai-calls.md)). Its rows are kept, as a record of demo use.
 - `GuestAiAddressDay` counts demo guests' AI calls per hashed IP and UTC day. Rows from earlier days are deleted whenever a demo starts ([0047](./adr/0047-give-each-address-a-share-of-the-demo-ai-ceiling.md)).
-- `ApiToken` holds the personal access tokens MCP clients sign in with, as a SHA-256 of each token, never the token itself ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)). `lastUsedAt` is when an MCP request last signed in with the token, kept to within an hour, and empty until one has ([0092](./adr/0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md)). The MCP section below explains how it's written. `scope` is what the token may do, in the same two words a connected app's scope uses: `snippets` may save, `snippets:read` may not ([0102](./adr/0102-close-1-10-and-scope-1-11-to-read-only-personal-tokens.md), decision 1). The column was added in 1.11 with the default `snippets`, so every token made before it went on saving. "What a token or connection may do", below, says how it's used.
+- `ApiToken` holds the personal access tokens MCP clients sign in with, as a SHA-256 of each token, never the token itself ([0024](./adr/0024-remote-mcp-server-with-personal-access-tokens.md)). `lastUsedAt` is when an MCP request last signed in with the token, kept to within an hour, and empty until one has ([0092](./adr/0092-close-1-7-2-and-scope-1-8-to-two-small-things-a-visitor-sees.md)). The MCP section below explains how it's written. A token stops working 90 days after that date, or after `createdAt` if it's never been used ([0104](./adr/0104-close-1-11-1-and-scope-1-12-to-personal-tokens-that-expire.md)). There's no column for it, since it's worked out from the two dates ("When a personal token stops", below). `scope` is what the token may do, in the same two words a connected app's scope uses: `snippets` may save, `snippets:read` may not ([0102](./adr/0102-close-1-10-and-scope-1-11-to-read-only-personal-tokens.md), decision 1). The column was added in 1.11 with the default `snippets`, so every token made before it went on saving. "What a token or connection may do", below, says how it's used.
 - `OAuthConnection`, `OAuthCode`, and `OAuthToken` are for apps that connect through OAuth instead of a pasted token. The consent page and the token endpoint write them, and `/api/mcp` signs apps in with them. See "OAuth connections" below.
 - `DemoStart` counts demos started per IP and hour. It isn't linked to any user ([0012](./adr/0012-demo-mode-as-expiring-guest-users.md)).
 - `User.email` is stored lowercase ([0010](./adr/0010-store-emails-lowercased.md)). Besides its plain unique index, a second unique index on `lower(email)` makes the database refuse two users whose emails differ only in capital letters, in case a write ever skips the app's lowercasing. Prisma's schema can't describe an index on an expression, so it exists only in the migration `20261116203530_unique_lowercase_email`, with a comment in `schema.prisma` pointing at it. A `test:db` test (`src/lib/email-case.db.test.ts`) checks it ([0060](./adr/0060-refuse-case-only-duplicate-emails-with-a-unique-index-on-lower-email.md)).
@@ -603,7 +603,7 @@ Reading the client document draft before the release found nothing unguarded, bu
 | A request the token's scope doesn't cover gets a `403` | Spec, "Error Handling" | `mcp.test.ts`: "answers a save with a 403 that asks for snippets, and saves nothing", "refuses a save from the SDK's own client, signed in by %s", "refuses a whole batch with a save in it, from %s"; `e2e/oauth.spec.ts`: "an app connected without saving can only search and read" |
 | That `403` has a `WWW-Authenticate` header, as the `401` does. What goes in it is a SHOULD: `error="insufficient_scope"`, the scope that was needed, and `resource_metadata` | RFC 6750, 3; Spec, "Runtime Insufficient Scope Errors" | "answers a save with a 403 that asks for snippets, and saves nothing". This is for OAuth access tokens. A personal token isn't one, and its `403` leaves the header out on purpose ("What a token or connection may do", below) |
 | **`/api/mcp`** | | |
-| Access tokens are checked: an unknown or expired one is refused | Spec, "Token Handling" | `api-tokens.test.ts`: "is null for one that isn't stored, like after a disconnect", "refuses one at the moment it expires" |
+| Access tokens are checked: an unknown or expired one is refused | Spec, "Token Handling" | `api-tokens.test.ts`: "refuses one that isn't stored, like after a disconnect", "refuses one at the moment it expires" |
 | A token must have been issued for `/api/mcp` (the audience check) | Spec, "Token Handling"; Security Considerations | "refuses one issued for another address" |
 | An invalid or expired token gets `401` | Spec, "Token Handling" | `mcp.test.ts`: "is 401 for an app's expired token, so the app refreshes", "is 401 for a token that doesn't exist, and says to make one" |
 | No other kind of token is accepted | Spec, "Token Handling" | `api-tokens.test.ts`: "refuses a refresh token, without looking it up", "doesn't look up something that isn't a Snippr token" |
@@ -850,12 +850,12 @@ Browsers mark these keys in two ways, and `isImeKey` checks both. Chrome and Fir
 | `get_snippet` | One snippet by id, only the caller's | the `403` for anyone else's |
 | `save_snippet` | Creates a snippet, with the field limits, folder check, and cap | `POST /api/snippets` |
 
-1. The client sends `Authorization: Bearer snippr_...`, or an app connected through OAuth sends `Bearer snippr-access_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, or a guest's means `401` before any MCP code runs. Its `WWW-Authenticate` header points an app at OAuth, which is where discovery starts (below). The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step. For an app, those are its connection's.
+1. The client sends `Authorization: Bearer snippr_...`, or an app connected through OAuth sends `Bearer snippr-access_...`. `signInWithToken` (`src/lib/api-tokens.ts`) hashes it and looks up the hash. No token, an unknown one, a guest's, or a personal one that's gone 90 days without use means `401` before any MCP code runs. Its `WWW-Authenticate` header points an app at OAuth, which is where discovery starts (below). The lookup returns the token's own id and `lastUsedAt` along with its owner, for the next step. For an app, those are its connection's. A personal token's `createdAt` comes back too, for the 90 days.
 2. If the token has never been used, or its last use is more than an hour old, the request records the use (`shouldRecordUse` in `src/lib/token-last-used.ts`). The write happens after the response has gone out, so the client never waits on it. Details below.
 3. `handleMcpRequest` (`src/lib/mcp.ts`) builds a fresh server for that user, with the tools the token allows ("What a token or connection may do", below), and answers the JSON-RPC request as plain JSON. Nothing is kept between requests, so it works on Vercel's functions. `GET` and `DELETE` get Next's `405`.
 4. `search_snippets` and `save_snippet` each build a `Request` for the same function the Route Handler calls. `get_snippet` calls `getSnippet` directly; it has no Route Handler, since the interface already has every snippet. Each tool turns the `Response` back into a tool result. An error's `{ error }` message becomes the tool's error text, and a tool that throws gets the same message the API would send ("Something broke" or "Claude didn't answer"), never the exception's.
 
-Tokens are made and revoked on `/connect`, through `/api/tokens`, which only accepts a browser session. A token is `snippr_` and 32 random bytes, shown once; up to 10 per user; demo guests can't make any. A checkbox on the form decides whether it can save ("What a token or connection may do", below). The Connect page also shows what to paste into Claude Code and Cursor (`src/lib/mcp-config.ts`). Each token's line says when it was made and when it was last used, such as "Made Dec 1, 2026 · Last used Dec 5, 2026", or "Never used" for one no client has signed in with yet. A token nobody has used in months stands out, so it's easy to spot and revoke. Under that, a second line says whether the token can save.
+Tokens are made and revoked on `/connect`, through `/api/tokens`, which only accepts a browser session. A token is `snippr_` and 32 random bytes, shown once; up to 10 per user; demo guests can't make any. A checkbox on the form decides whether it can save ("What a token or connection may do", below). The Connect page also shows what to paste into Claude Code and Cursor (`src/lib/mcp-config.ts`). Each token's line says when it was made and when it was last used, such as "Made Dec 1, 2026 · Last used Dec 5, 2026", or "Never used" for one no client has signed in with yet. A token nobody has used in a while stands out, so it's easy to spot and revoke, and one that goes 90 days without use stops by itself ("When a personal token stops", below). Under that, a second line says whether the token can save.
 
 ### Two kinds of token
 
@@ -865,7 +865,7 @@ A client can sign in with a *personal token*, which you made and pasted, or an *
 | --- | --- | --- |
 | Starts with | `snippr_` | `snippr-access_` |
 | Looked up in | `ApiToken` | `OAuthToken`, with its connection |
-| Stops working | When you revoke it | After an hour, or when the app is disconnected |
+| Stops working | After 90 days without use, or when you revoke it | After an hour, or when the app is disconnected |
 | Also checked | | It's an access token, and it was issued for this address |
 | Last use goes on | The token | The connection, since the token is gone within the hour |
 
@@ -876,6 +876,26 @@ A client can sign in with a *personal token*, which you made and pasted, or an *
 **There's no separate check that the app is still connected.** Disconnecting deletes the connection's tokens with it, so the lookup finds nothing, and the next request gets a `401`.
 
 `/api/mcp`'s own address comes from `NEXTAUTH_URL`, and it's read only for an access token or a refused request. If that variable were ever missing, personal tokens would go on working.
+
+### When a personal token stops
+
+A personal token stops working by itself 90 days after its last use, or 90 days after it was made if it's never been used ([0104](./adr/0104-close-1-11-1-and-scope-1-12-to-personal-tokens-that-expire.md)). Each use starts the 90 days again. For example, a token made on October 21 and last used on March 1 stops on May 30. Before 1.12 it would have worked until someone revoked it, however long it sat forgotten in a settings file.
+
+**Going unused is what stops it, not a date you pick.** An app you use never breaks, and the token that stops is the one you forgot. The cost is that a stolen token someone keeps using goes on working until you revoke it. 0104, decision 1, weighs that against a fixed date.
+
+**The rule is one function,** `tokenStopsAt` in `src/lib/token-stops.ts`. It takes the token's `createdAt` and `lastUsedAt` and returns the moment it stops. Sign-in compares that with the time of the request, and at that exact moment the token has already stopped. It has a file of its own, with no imports, so the Connect page can use the same function in the browser. `api-tokens.ts` couldn't be used there, because it needs Node's `crypto`.
+
+**Nothing is stored, deleted, or scheduled.** The answer is worked out each time the token is looked up, so there was no migration, and the row stays until it's revoked. `lastUsedAt` is saved at most once an hour ("Recording a token's last use", below), so a token can stop up to an hour before a full 90 days have passed.
+
+**Trying a stopped token doesn't wake it.** `handleMcpRequest` answers a refused token before it gets to recording a use. If a refused request counted, one try would start another 90 days. The one thing that would bring stopped tokens back is raising `UNUSED_DAYS` in the code.
+
+**Sign-in says why it refused.** `signInWithToken` returns `{ ok: true, signIn }`, or `{ ok: false, reason }` with a reason of `unused` or `invalid`. It used to return `null` for every refusal, which left nothing to choose a message by. Only a real token that went unused is `unused`. A guest's is `invalid`, the same as made-up text. The status and the header are the same for both, and the message is what differs ("Discovery", below).
+
+**What Claude Code shows,** tried on 2026-12-30 with version 2.1.358, on the local app, with a token whose dates were set back in the local database. The server is listed as failed. `claude mcp get` says "Server rejected the configured Authorization header (HTTP 401)", then "Error detail:" and Snippr's whole message. Asked to search the library, Claude said the token had stopped after 90 days without use, and to make a new one on snippr.dev/connect and replace it in the settings. A token last used 89 days before connected as usual, and its 90 days started again.
+
+Apps connected through OAuth aren't part of this. Their refresh tokens have had a rule like it since 1.9: 30 days unused, and the app has to ask again.
+
+**Tests.** `token-stops.test.ts` checks the dates. `api-tokens.test.ts` checks a moment before the limit and exactly on it, a token used long after it was made, a guest's, and that a connection's old last use doesn't stop an app. `mcp.test.ts` checks the message, that the header matches any other bad token's, and that nothing is recorded. `token-store.db.test.ts` checks that the lookup returns both dates from Postgres.
 
 ### What a token or connection may do
 
@@ -996,7 +1016,7 @@ Each line tells the app one thing. It sends you to `authorization_endpoint`, the
 
 **A client with a token skips all of this.** Claude Code and Cursor set up with `Authorization: Bearer snippr_...` send it on the first request, get a `200`, and never see the `401`. So every personal token kept working the day discovery was turned on.
 
-**The `401`'s message depends on the token.** For a personal token, or none, it's "That token doesn't work. Make a new one on snippr.dev/connect." For an app's token it's "That access token has run out, or its app was disconnected. Refresh it, or connect the app again." The prefix says which kind was sent (`snippr-access_` or `snippr-refresh_`). The old message told an app to make a personal token, which is the wrong fix for an access token whose hour ran out. An app reads the header, not the message, so this is for the person looking at the app's error.
+**The `401`'s message depends on the token.** For a personal token, or none, it's "That token doesn't work. Make a new one on snippr.dev/connect." For a personal token that went 90 days without use, it's "That token stopped working because it wasn't used for 90 days. Make a new one on snippr.dev/connect and put it in this app's settings." Its setup used to work, so without the reason you'd be left guessing what you broke ([0104](./adr/0104-close-1-11-1-and-scope-1-12-to-personal-tokens-that-expire.md), decision 5). Only someone holding the real token can get that answer, so it gives nothing away. For an app's token it's "That access token has run out, or its app was disconnected. Refresh it, or connect the app again." The prefix says which kind was sent (`snippr-access_` or `snippr-refresh_`). The old message told an app to make a personal token, which is the wrong fix for an access token whose hour ran out. An app reads the header, not the message, so this is for the person looking at the app's error.
 
 **Tests.** `oauth-metadata.test.ts` checks both documents against the MCP SDK's own schemas, made strict so a misspelled field fails. Then it runs the SDK's client discovery, the code Claude Code is built on, from `https://snippr.dev/api/mcp` alone, with a fake fetch that answers only the two right addresses. A document at the wrong path would fail there. `mcp.test.ts` reads the `401`'s header with the SDK's own parser. `e2e/oauth.spec.ts` does all three requests against the real build, then goes on through the consent page, the trade, a refresh, and Disconnect (`docs/DEVELOPMENT.md` describes it).
 
@@ -1148,7 +1168,7 @@ src/
 │   ├── accessible-names.ts     unnamedControls: fields and buttons with no name in rendered HTML; controlsInsideControls: a control inside another (tested)
 │   ├── ai-usage.ts             Atomic AI usage counters: per user, per guest address and day, all guests per day (SQL, tested against Postgres)
 │   ├── api-client.ts           callApi: how components call the API and read its errors (tested)
-│   ├── api-tokens.ts           MCP tokens: make, hash, revoke; sign in by Bearer header with a personal or OAuth access token, and say which signed in (tested)
+│   ├── api-tokens.ts           MCP tokens: make, hash, revoke; sign in by Bearer header with a personal or OAuth access token, and say which signed in, or why not (tested)
 │   ├── api-errors.ts           The error shape, 401 and 429 responses, the withErrors wrapper (tested)
 │   ├── auth.ts                 NextAuth config, verified-email check, currentUser()
 │   ├── card-drop.ts            What dropping a card on a folder, Unorganized, or Archive does; the Move menu's places; what a screen reader hears during a drag (tested)
@@ -1214,6 +1234,7 @@ src/
 │   ├── things-to-try.ts        The demo checklist's items and its cookie: read, tick, close, write (tested)
 │   ├── theme-tokens.ts         The default theme's colors for the generated images (tested: match globals.css, WCAG AA in every theme, no palette classes)
 │   ├── token-last-used.ts      Whether an MCP request should record its token's or app's use: never used, or over an hour ago (tested)
+│   ├── token-stops.ts          tokenStopsAt: when a personal token stops, 90 days after its last use (tested)
 │   ├── token-store.ts          Database side of api-tokens.ts, including the last-used write (tested against Postgres)
 │   ├── toasts.ts               Toast queue: limit, duplicates (never merging one with a button), how long each stays (tested); TOAST_ROOM and TOAST_ROOM_EDGE, the room phone dialogs and the edit form leave for toasts
 │   ├── trash.ts                Recently deleted's 30 days, its limit, and a card's countdown (tested)
