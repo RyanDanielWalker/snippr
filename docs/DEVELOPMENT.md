@@ -161,7 +161,7 @@ Step 12 also covers Disconnect, which is the same component. **Check the name be
 
 For each step, write down what you heard, or that you heard nothing, along with the versions of macOS and the browser.
 
-Last done on 2026-12-30 by Ryan, who reported that it was all good. The Mac had macOS 26.7.3, Safari 27.2, and Chrome 159.0.8154.113.
+Last done on 2026-12-30 by Ryan, all 12 steps in both browsers, who reported that it was all good. The Mac had macOS 26.7.3, Safari 27.2, and Chrome 159.0.8154.113.
 
 ## CI
 
