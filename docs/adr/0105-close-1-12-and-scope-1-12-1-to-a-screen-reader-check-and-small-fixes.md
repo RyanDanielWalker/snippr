@@ -1,10 +1,10 @@
 # 0105. Close 1.12 and scope 1.12.1 to a screen reader check and small fixes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 - **Related:** `docs/ROADMAP.md`, `src/components/CommandPalette.tsx`, `src/components/FolderMenu.tsx`, `src/components/useConfirmPress.ts`, `.github/workflows/ci.yml`, [0026](./0026-audit-production-dependencies-in-ci.md), [0071](./0071-close-1-4-and-scope-1-5-to-accessibility.md), [0086](./0086-a-command-palette-and-four-shortcuts-built-on-our-own-hooks.md), [0089](./0089-one-press-twice-to-confirm-hook-with-no-timer-on-a-folders-delete.md)
 
-**Who decided what.** Ryan picked the milestone on 2026-12-30, from three directions Claude offered with this one recommended: "scope the screen reader check and small fixes". The four decisions below are open. Claude's recommendation is given in each, and this record stays Proposed until Ryan answers.
+**Who decided what.** Ryan picked the milestone on 2026-12-30, from three directions Claude offered with this one recommended: "scope the screen reader check and small fixes". Claude laid out the four decisions below, each with its options and a recommendation, and this record was Proposed until Ryan answered. Ryan took all four the same day: "all as recommended".
 
 ## In plain English
 
@@ -41,13 +41,15 @@ CI runs `npm audit --omit=dev`, which checks only the packages that ship to prod
 
 ## Decisions inside the milestone
 
+Claude recommended one option in each. Ryan took all four as recommended on 2026-12-30.
+
 ### 1. What to listen to
 
 1. **The two checks that were in Parked:** the palette and a folder's Delete. **Cost:** the other buttons that change their words stay unheard, though the same question applies to them.
 2. **Those, and every button that changes its words while you're on it:** Delete forever, Empty, Revoke, Disconnect, and Copy. **Cost:** a longer list for Ryan.
 3. **The whole app, start to finish.** The only one that finds surprises somewhere else, like the sign-in page. **Cost:** much longer, and hard to do well for someone who doesn't use a screen reader every day.
 
-**Recommended: option 2.** It's one question asked in every place it comes up. If the answer is bad, one fix probably covers all of them.
+**Picked: option 2, as recommended.** It's one question asked in every place it comes up. If the answer is bad, one fix probably covers all of them.
 
 ### 2. Which screen readers
 
@@ -55,7 +57,7 @@ CI runs `npm audit --omit=dev`, which checks only the packages that ship to prod
 2. **That, and NVDA on Windows.** NVDA is free. **Cost:** Ryan needs a Windows machine, real or virtual, that can open the site.
 3. **That, and VoiceOver on an iPhone.** **Cost:** another round of listening. The palette opens with a keyboard shortcut or the header's button, so only part of the list applies there.
 
-**Recommended: option 1.** If Ryan can borrow a Windows machine, option 2 is worth more than option 3.
+**Picked: option 1, as recommended.** If Ryan can borrow a Windows machine, option 2 is worth more than option 3.
 
 ### 3. What to do with what it finds
 
@@ -63,7 +65,7 @@ CI runs `npm audit --omit=dev`, which checks only the packages that ship to prod
 2. **Fix anything that leaves you not knowing what a press just did or is about to do, whatever its size, and anything small.** The rest goes to Parked. For example, silence after pressing Revoke comes in however long it takes. A row that reads its folder before its title goes to Parked if it isn't quick to change. **Cost:** some rough edges wait.
 3. **Write it all down and fix it in a later release.** **Cost:** known problems stay live, in a release made to find them.
 
-**Recommended: option 2.** It's the kind of rule 1.11.1 used for its audit ([0103](./0103-close-1-11-and-scope-1-11-1-to-an-audit-and-small-fixes.md), decision 1).
+**Picked: option 2, as recommended.** It's the kind of rule 1.11.1 used for its audit ([0103](./0103-close-1-11-and-scope-1-11-1-to-an-audit-and-small-fixes.md), decision 1).
 
 ### 4. Whether CI should run the full `npm audit`
 
@@ -71,7 +73,7 @@ CI runs `npm audit --omit=dev`, which checks only the packages that ship to prod
 2. **Yes, and it turns the run red.** Impossible to miss. **Cost:** an alert with no fix yet turns every run red until there is one. `minimatch` did that from 2026-10-30 to 2026-11-18. A red run that means nothing teaches you to ignore red runs, and it makes the branch check for a migration harder to read ([0038](./0038-push-commits-with-a-migration-to-a-branch-first.md)).
 3. **Yes, but only as a note on the run,** which stays green. **Cost:** you'd have to open the run to see it, so it's as easy to miss as the alert already is.
 
-**Recommended: option 1.** CI would report what Dependabot already reports. The gap was that nobody looked before a release, and the new release step covers that.
+**Picked: option 1, as recommended.** CI would report what Dependabot already reports. The gap was that nobody looked before a release, and the new release step covers that.
 
 ## How it fits together
 
